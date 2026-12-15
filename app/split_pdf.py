@@ -1,7 +1,7 @@
 """PDF の指定ページ範囲だけを小さい別PDFに切り出す（元PDFは読み取りのみ）。
 
     uv run python split_pdf.py --pdf ../book.pdf --first 31 --last 72 --name 第1特集   # → book_第1特集.pdf
-    uv run python split_pdf.py --plan ../output/<PDF名>/articles.json                         # 「対象」の記事をまとめて
+    uv run python split_pdf.py --plan ../output/pdf/<PDF名>/articles.json  # 「対象」の記事をまとめて
 
 ページ番号はビューアに表示される PDF ページ番号（1始まり）。印刷ページ番号ではない。
 """

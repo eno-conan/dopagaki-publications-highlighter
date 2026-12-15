@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 
 import ask_issue as ask
-import issue_io
 import read_answers as ra
+from core import issue_io
 
 PLAN = {
     "pdf": "book.pdf",
@@ -67,6 +67,8 @@ def test_form_lists_headings_checkboxes_and_children_in_order():
         "2. 読み方",
         "目的（1つ）",
         "重点にする章（複数可）",
+        "仕上がり（1つ）",
+        "日本語の要約（1つ）",
         "使う色（1つ）",
         "4. 作業開始",
     ]

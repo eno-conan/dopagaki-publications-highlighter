@@ -152,3 +152,15 @@ def test_dry_run_writes_nothing(tmp_path, capsys):
 def test_default_out_name_for_original_and_derived_pdf(tmp_path):
     assert ah.default_out_path(tmp_path / "雑誌.pdf").name == "雑誌_重要箇所.pdf"
     assert ah.default_out_path(tmp_path / "雑誌_第1特集.pdf").name == "雑誌_第1特集の重要箇所.pdf"
+
+
+def test_long_definition_is_flagged():
+    short = ah.Highlight(page=1, text="キャッシュ", category="definition", reason="")
+    long_def = ah.Highlight(
+        page=1,
+        text="キャッシュとは、よく使うデータを、取り出しやすい場所に一時的に置いておく仕組みである。",
+        category="definition",
+        reason="",
+    )
+    long_principle = ah.Highlight(page=1, text=long_def.text, category="principle", reason="")
+    assert ah.long_definitions([short, long_def, long_principle]) == [long_def]

@@ -1,13 +1,13 @@
 """参考文献・関連リンクの JSON（`references/<ID>.json`）を取得して、載せてよいリンクだけを選ぶ。
 
-    uv run python check_links.py --refs ../output/<書名>/references/p11-64.json
+    uv run python check_links.py --refs ../output/pdf/<書名>/references/p11-64.json
 
 各リンクを実際に取得し、結果を `status` に書き戻す。
 
 | status | 意味 | 投稿 |
 |---|---|---|
 | `ok` | 200 で本文が取れた（リダイレクト先は `final_url` に残す） | する |
-| `not_found` | 404・410、または接続できない | しない |
+| `not_found` | 404・410、接続できない、または 200 でもエラーのページ（転送先のパスか題で分かるもの） | しない |
 | `login` | ログインや会員登録が要るページ（401、ログイン画面へのリダイレクト、会員限定の文言） | しない |
 | `blocked` | 403・429・503 など。ボット扱いの可能性 | しない（実ブラウザで確認できたら `ok` に） |
 | `error` | 上のどれでもない失敗（タイムアウトなど） | しない |
@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import re
 import sys
@@ -55,6 +56,32 @@ LOGIN_WORDS = (
 )
 PASSWORD_INPUT = re.compile(r"<input[^>]+type=[\"']?password", re.I)
 TAG = re.compile(r"<[^>]+>")
+# 画面に出ないところ（スクリプトの中の文言集などに、ログインを促す言葉がある）。閉じていないものは、末尾まで
+HIDDEN = re.compile(
+    r"<!--.*?(?:-->|\Z)|<(script|style|template|noscript)\b[^>]*>.*?(?:</\1\s*>|\Z)", re.I | re.S
+)
+
+# 消えたページが 200 で返るサイトがある（ソフト 404）。パスの区切りと、題の区切りが、まるごと当てはまるときだけ落とす
+ERROR_PATH = re.compile(r"/(?:error)?(?:404|(?:page[-_])?not[-_]?found)(?:\.\w+)?(?=/|$)", re.I)
+TITLE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
+TITLE_SEPARATOR = re.compile(r"[|｜:：]|\s[-–—]\s")
+ERROR_TITLE = re.compile(
+    r"(?:error )?404(?: (?:error|(?:page )?not found))?|page not found"
+    r"|(?:お探しの|指定された)?ページ(?:は|が)見つかりません(?:でした)?[。.]?",
+    re.I,
+)
+
+YEAR_MONTH = re.compile(r"(?:19|20)\d\d-(?:0[1-9]|1[0-2])")  # `published`・`updated` の形（YYYY-MM）
+OLDEST_YEAR = 1990  # これより前は、ページの作りの都合の値とみなして捨てる
+DATE_VALUE = r"((?:19|20)\d\d)[-/](\d{1,2})"
+# ページの公開日・更新日を表すメタ情報の名前。`<time>` は、何の日付か分からないので使わない
+PUBLISHED_NAMES = (
+    r"(?:article:published_time|datePublished|citation_publication_date"
+    r"|citation_online_date|citation_date|DC\.date\.issued)"
+)
+UPDATED_NAMES = r"(?:article:modified_time|dateModified|og:updated_time)"
+ARXIV = re.compile(r"arxiv\.org/(?:abs|pdf|html)/(\d\d)(\d\d)\.\d")
+URL_DATE = re.compile(r"/(20\d\d)/(0[1-9]|1[0-2])/")
 
 
 @dataclass
@@ -63,6 +90,39 @@ class LinkResult:
     http: int | None = None
     final_url: str = ""
     note: str = ""
+    published: str = ""
+    updated: str = ""
+
+
+def to_year_month(year: str, month: str) -> str:
+    """`YYYY-MM` にそろえる。無い月・古すぎる年・未来は、空文字。"""
+    value = f"{year}-{int(month):02d}"
+    if not YEAR_MONTH.fullmatch(value) or int(year) < OLDEST_YEAR or value > date.today().isoformat()[:7]:
+        return ""
+    return value
+
+
+def meta_date(names: str, body: str) -> str:
+    """名前が names のメタ情報（`<meta>` の属性の順はどちらでも・JSON-LD）から、年月を取る。"""
+    patterns = (
+        rf"""["']{names}["'][^<>]{{0,60}}?{DATE_VALUE}""",  # 名前が先
+        rf"""content=["']{DATE_VALUE}[^"'<>]*["'][^<>]{{0,60}}?["']{names}["']""",  # content が先
+    )
+    for pattern in patterns:
+        for found in re.finditer(pattern, body, re.I):
+            if value := to_year_month(*found.groups()):
+                return value
+    return ""
+
+
+def page_dates(url: str, body: str) -> tuple[str, str]:
+    """ページの公開年月と更新年月（分からなければ空文字）。公開は、メタ情報・arXiv の番号・URL の `/YYYY/MM/` の順。"""
+    published = meta_date(PUBLISHED_NAMES, body)
+    if not published and (found := ARXIV.search(url)):
+        published = to_year_month(f"20{found[1]}", found[2])
+    if not published and (found := URL_DATE.search(url)):
+        published = to_year_month(*found.groups())
+    return published, meta_date(UPDATED_NAMES, body)
 
 
 def looks_like_login(final_url: str, body: str) -> str:
@@ -70,17 +130,34 @@ def looks_like_login(final_url: str, body: str) -> str:
     path = urlparse(final_url).path
     if LOGIN_PATH.search(path):
         return f"ログイン画面のURL（{path}）"
-    lowered = body.lower()
+    shown = HIDDEN.sub(" ", body)
+    text = TAG.sub("", shown)
+    lowered = html.unescape(text).lower()
     for word in LOGIN_WORDS:
         if word.lower() in lowered:
             return f"会員限定の文言（{word}）"
     # パスワード欄があり、本文の文字がほとんど無いページはログインフォーム
-    if PASSWORD_INPUT.search(body) and len(TAG.sub("", body).strip()) < 2000:
+    if PASSWORD_INPUT.search(shown) and len(text.strip()) < 2000:
         return "パスワード入力欄だけのページ"
     return ""
 
 
-def classify(http: int | None, final_url: str, body: str) -> LinkResult:
+def looks_like_missing(url: str, final_url: str, body: str) -> str:
+    """200 で返ったエラーのページらしければ、その根拠を返す。違えば空文字。
+    指定した URL 自体に 404 などがあれば、404 の解説記事かもしれないので、調べない。"""
+    if ERROR_PATH.search(urlparse(url).path):
+        return ""
+    path = urlparse(final_url).path
+    if ERROR_PATH.search(path):
+        return f"エラーのページへの転送（{path}）"
+    if found := TITLE.search(body):
+        title = " ".join(html.unescape(found[1]).split())
+        if any(ERROR_TITLE.fullmatch(part.strip()) for part in TITLE_SEPARATOR.split(title)):
+            return f"エラーのページの題（{title[:80]}）"
+    return ""
+
+
+def classify(http: int | None, final_url: str, body: str, url: str = "") -> LinkResult:
     """HTTP の結果から status を決める（通信しない部分。テストしやすいように分けてある）。"""
     if http in (401, 407):
         return LinkResult("login", http, final_url, "認証が必要（401）")
@@ -90,6 +167,8 @@ def classify(http: int | None, final_url: str, body: str) -> LinkResult:
         return LinkResult("blocked", http, final_url, f"{http}（ボット扱いで断られた可能性。ブラウザで確認する）")
     if http is None or not 200 <= http < 300:
         return LinkResult("error", http, final_url, f"HTTP {http}")
+    if reason := looks_like_missing(url, final_url, body):
+        return LinkResult("not_found", http, final_url, reason)
     reason = looks_like_login(final_url, body)
     if reason:
         return LinkResult("login", http, final_url, reason)
@@ -116,7 +195,9 @@ def fetch(url: str) -> LinkResult:
             body = ""
             if "html" in ctype or not ctype:
                 body = res.read(MAX_BODY).decode(res.headers.get_content_charset() or "utf-8", errors="replace")
-            return classify(res.status, res.url, body)
+            result = classify(res.status, res.url, body, url)
+            result.published, result.updated = page_dates(res.url, body)
+            return result
     except urllib.error.HTTPError as e:
         return classify(e.code, e.geturl() or url, "")
     except (urllib.error.URLError, TimeoutError, OSError) as e:
@@ -139,6 +220,9 @@ def load_refs(path: Path) -> dict:
             raise ValueError(f"{path.name}: {i}件目の url が http(s) ではありません: {r['url']}")
         if "status" in r and r["status"] not in STATUSES:
             raise ValueError(f"{path.name}: {i}件目の status が不正です: {r['status']}（{', '.join(STATUSES)}）")
+        for key in ("published", "updated"):
+            if key in r and not (isinstance(r[key], str) and YEAR_MONTH.fullmatch(r[key])):
+                raise ValueError(f"{path.name}: {i}件目の {key} は YYYY-MM で書きます: {r[key]}")
     urls = [r["url"] for r in refs]
     dup = sorted({u for u in urls if urls.count(u) > 1})
     if dup:
@@ -162,6 +246,9 @@ def check_all(data: dict, *, force: bool = False, fetcher=fetch) -> list[tuple[d
             res.note,
             today,
         )
+        # 年月は、どちらも無いときだけ書く（AI や人が書いた値を上書きしない）
+        if "published" not in r and "updated" not in r:
+            r.update({k: v for k, v in (("published", res.published), ("updated", res.updated)) if v})
         out.append((r, res))
     return out
 

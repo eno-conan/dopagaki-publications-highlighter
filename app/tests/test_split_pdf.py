@@ -60,6 +60,53 @@ def test_invalid_range(tmp_path, first, last):
         split_pdf.extract_pages(pdf, first, last, tmp_path / "part.pdf")
 
 
+def page_texts(pdf: Path) -> list[str]:
+    with pymupdf.open(pdf) as doc:
+        return [page.get_text().strip() for page in doc]
+
+
+@pytest.mark.parametrize(
+    ("first", "last", "expected"),
+    [
+        (2, 2, ["page-2"]),  # 1ページだけの範囲（first == last）
+        (3, 3, ["page-3"]),  # 最終ページだけ（last == 全ページ数）
+        (1, 3, ["page-1", "page-2", "page-3"]),  # 全ページ
+        (1, 1, ["page-1"]),  # 先頭ページだけ
+    ],
+)
+def test_range_boundaries_are_inclusive(tmp_path, first, last, expected):
+    """両端を含む。端のページが落ちたり、1つ余ったりしない。"""
+    pdf = make_pdf(tmp_path / "book.pdf", 3)
+    out = tmp_path / "part.pdf"
+    assert split_pdf.extract_ranges(pdf, [(first, last)], out) == len(expected)
+    assert page_texts(out) == expected
+
+
+def test_invalid_range_leaves_no_output(tmp_path):
+    """不正な範囲が1つでもあれば、出力は作らない（有効な範囲だけ書いた半端なPDFを残さない）。"""
+    pdf = make_pdf(tmp_path / "book.pdf", 3)
+    out = tmp_path / "sub" / "part.pdf"
+    with pytest.raises(ValueError, match="不正"):
+        split_pdf.extract_ranges(pdf, [(1, 1), (3, 4)], out)
+    assert not out.exists()
+    assert not out.parent.exists()
+
+
+def test_creates_missing_nested_output_folders(tmp_path):
+    """出力先のフォルダが、まだ何段も無くても作る。"""
+    pdf = make_pdf(tmp_path / "book.pdf", 3)
+    out = tmp_path / "a" / "b" / "part.pdf"
+    assert split_pdf.extract_ranges(pdf, [(1, 2)], out) == 2
+    assert page_texts(out) == ["page-1", "page-2"]
+
+
+def test_extract_ranges_joins_separate_ranges_in_order(tmp_path):
+    pdf = make_pdf(tmp_path / "book.pdf", 5)
+    out = tmp_path / "part.pdf"
+    assert split_pdf.extract_ranges(pdf, [(4, 5), (1, 2)], out) == 4
+    assert page_texts(out) == ["page-4", "page-5", "page-1", "page-2"]
+
+
 def test_refuses_to_overwrite_source(tmp_path):
     pdf = make_pdf(tmp_path / "book.pdf", 3)
     with pytest.raises(ValueError, match="元PDF"):

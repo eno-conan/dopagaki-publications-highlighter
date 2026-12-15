@@ -5,11 +5,13 @@ description = "Issue #526 のコメント（ページ番号＋引用）をもと
 requires-python = ">=3.11"
 dependencies = [
     "pymupdf>=1.28.2",
+    "playwright>=1.65.2", # Web ページを PDF にする（web_to_pdf.py）。ブラウザは別に入れる
+    "yt-dlp>=2026.1.1",
 ]
 
 [dependency-groups]
 dev = [
-    "playwright>=1.65.2",
+    "axe-playwright-python>=0.1.10",
     "pytest>=9.1.1",
     "ruff>=0.16.3",
 ]
@@ -28,3 +30,11 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+# ミューテーションテスト（使い方は .claude/skills/mutation-testing/SKILL.md）。
+# 対象は重要な部分だけ。全体に回すと時間がかかりすぎる。
+# 実行は `uv run --with mutmut mutmut run`（開発用の依存には入れていない）
+[tool.mutmut]
+source_paths = ["split_pdf.py", "mark_pdf.py", "check_links.py", "core/repo_guard.py"]
+pytest_add_cli_args_test_selection = ["tests/test_split_pdf.py", "tests/test_mark_pdf.py", "tests/test_check_links.py", "tests/test_repo_guard.py", "tests/test_remote.py", "tests/test_apply_highlights.py"]
+also_copy = ["core", "ingest", "ui", "tests", "apply_highlights.py", "architecture_pdf.py", "ask_issue.py", "build_issue.py", "check_links.py", "digest.py", "figure_index.py", "lock_probe.py", "mark_pdf.py", "monitor.py", "pipeline.py", "plan_issue.py", "post_references.py", "post_summaries.py", "read_answers.py", "reference_domains.py", "start.py", "ui_tour.py", "video_to_pdf.py", "watch.py", "web.py", "web_to_pdf.py"]

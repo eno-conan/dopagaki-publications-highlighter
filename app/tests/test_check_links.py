@@ -12,6 +12,53 @@ import post_references as pr
 
 
 @pytest.mark.parametrize(
+    ("url", "final_url", "body", "status"),
+    [
+        # 転送先が、エラーのページ（200 で返るソフト 404）
+        ("https://example.com/a/2508.htm", "https://example.com/error/404.htm", "", "not_found"),
+        ("https://example.com/a", "https://example.com/404", "", "not_found"),
+        ("https://example.com/a", "https://example.com/page-not-found/", "", "not_found"),
+        ("https://example.com/a", "https://example.com/not_found.html", "", "not_found"),
+        # 題がエラーのページ
+        ("https://example.com/a", "https://example.com/a", "<title>404 Not Found</title>", "not_found"),
+        (
+            "https://example.com/a",
+            "https://example.com/a",
+            "<title>Page Not Found | Example</title>",
+            "not_found",
+        ),
+        (
+            "https://example.com/a",
+            "https://example.com/a",
+            "<title>\nお探しのページは見つかりませんでした｜国税庁</title>",
+            "not_found",
+        ),
+        (
+            "https://example.com/a",
+            "https://example.com/a",
+            '<title lang="ja">ページが見つかりません</title>',
+            "not_found",
+        ),
+        # 落とさない
+        ("https://example.com/docs/", "https://docs.example.com/", "<title>Docs</title>", "ok"),  # トップへの引っ越し
+        ("https://example.com/a", "https://example.com/a", "<title>404 ページの作り方</title>", "ok"),
+        ("https://example.com/a", "https://example.com/a", "<title>HTTP 404 - Wikipedia</title>", "ok"),
+        ("https://example.com/a", "https://example.com/a", "<title>本文</title><p>404 Not Found</p>", "ok"),
+        ("https://example.com/a", "https://example.com/posts/4040", "", "ok"),
+        # 404 そのものを解説するページは、指定した URL に 404 がある
+        (
+            "https://example.com/Status/404",
+            "https://example.com/Status/404",
+            "<title>404 Not Found - HTTP</title>",
+            "ok",
+        ),
+    ],
+)
+def test_classify_soft_404(url, final_url, body, status):
+    assert cl.classify(200, final_url, body, url).status == status
+
+
+@pytest.mark.parametrize(
     ("http", "url", "body", "status"),
     [
         (200, "https://example.com/doc", "<p>本文</p>", "ok"),
@@ -30,6 +77,78 @@ import post_references as pr
 )
 def test_classify(http, url, body, status):
     assert cl.classify(http, url, body).status == status
+
+
+@pytest.mark.parametrize(
+    ("http", "status"),
+    [
+        (200, "ok"),
+        (300, "error"),  # 2xx の外。ok の境界の、すぐ外側
+        (301, "error"),
+        (400, "error"),
+        (401, "login"),
+        (407, "login"),  # プロキシの認証。隣の 408 は、認証ではない
+        (408, "error"),
+        (403, "blocked"),
+        (404, "not_found"),
+        (410, "not_found"),
+        (429, "blocked"),
+        (500, "error"),
+        (503, "blocked"),  # 隣の 502・504 は、ボット扱いと決められない
+        (502, "error"),
+        (504, "error"),
+        (None, "error"),  # 応答が無い
+    ],
+)
+def test_classify_status_boundaries(http, status):
+    assert cl.classify(http, "https://example.com/x", "").status == status
+
+
+@pytest.mark.parametrize("http", [200, 300, 401, 403, 404, 407, 410, 429, 500, 503, None])
+def test_classify_keeps_http_and_final_url_for_every_status(http):
+    """どの status でも、HTTP の番号とリダイレクト先の URL を、取り違えずに残す（JSON の http / final_url）。"""
+    res = cl.classify(http, "https://example.com/redirected", "")
+    assert res.http == http
+    assert res.final_url == "https://example.com/redirected"
+
+
+@pytest.mark.parametrize(
+    ("http", "body", "url", "must_contain"),
+    [
+        (401, "", "https://example.com/x", "401"),
+        (404, "", "https://example.com/x", "404"),
+        (410, "", "https://example.com/x", "410"),
+        (429, "", "https://example.com/x", "429"),
+        (503, "", "https://example.com/x", "503"),
+        (500, "", "https://example.com/x", "500"),
+        (None, "", "https://example.com/x", "None"),
+        (200, "<p>x</p>", "https://example.com/login?next=/doc", "login"),  # 理由が空にならない
+    ],
+)
+def test_classify_note_says_why(http, body, url, must_contain):
+    """載せられない理由を、人が読めるように残す（note_check）。番号は、実際の番号。"""
+    note = cl.classify(http, url, body).note
+    assert note
+    assert must_contain in note
+
+
+def test_classify_blocked_note_tells_to_check_in_a_browser():
+    """blocked は、人が次にすること（実ブラウザで確認）を伝える。"""
+    assert "ブラウザ" in cl.classify(403, "https://example.com/x", "").note
+
+
+def test_classify_ok_has_no_note():
+    res = cl.classify(200, "https://example.com/doc", "<p>本文</p>")
+    assert res.note == ""
+    assert res.http == 200
+
+
+def test_classify_login_page_after_redirect_keeps_the_login_url():
+    res = cl.classify(200, "https://example.com/login?next=/doc", "<p>x</p>")
+    assert res.status == "login"
+    assert res.http == 200
+    assert res.final_url == "https://example.com/login?next=/doc"
+    assert res.note
 
 
 def test_long_page_with_password_input_is_not_login():
@@ -152,3 +271,78 @@ def test_ascii_url_encodes_japanese_but_keeps_existing_encoding():
         "https://ja.wikipedia.org/wiki/%E8%A6%81%E4%BB%B6%E5%AE%9A%E7%BE%A9?a=1&b=2#x"
     )
     assert cl.ascii_url("https://example.com/a%20b") == "https://example.com/a%20b"  # すでにエンコード済みは、そのまま
+
+
+@pytest.mark.parametrize(
+    ("url", "body", "dates"),
+    [
+        ("https://e.com/a", '<meta property="article:published_time" content="2025-03-04T10:00:00Z">', ("2025-03", "")),
+        ("https://e.com/a", '<meta content="2025/3/4" name="citation_publication_date">', ("2025-03", "")),  # 順が逆
+        (
+            "https://e.com/a",
+            '<script type="application/ld+json">{"datePublished":"2024-05-01","dateModified":"2025-06-02"}</script>',
+            ("2024-05", "2025-06"),
+        ),
+        ("https://e.com/a", '<meta property="article:modified_time" content="2024-11-30">', ("", "2024-11")),
+        ("https://arxiv.org/abs/2402.01234v2", "", ("2024-02", "")),
+        ("https://arxiv.org/pdf/2402.01234", "", ("2024-02", "")),
+        ("https://e.com/blog/2023/07/post", "", ("2023-07", "")),
+        ("https://e.com/a", '<time datetime="2025-01-01">', ("", "")),  # 何の日付か分からないので使わない
+        ("https://e.com/a", '<meta name="citation_date" content="2999-01-01">', ("", "")),  # 未来
+        ("https://e.com/a", '<meta name="citation_date" content="1970-01-01">', ("", "")),  # 古すぎる
+        ("https://e.com/a", '<meta name="citation_date" content="2025-13-01">', ("", "")),  # 無い月
+    ],
+)
+def test_page_dates(url, body, dates):
+    assert cl.page_dates(url, body) == dates
+
+
+def test_check_all_fills_dates_only_when_the_entry_has_none():
+    data = {
+        "references": [
+            {"url": "https://e.com/1", "title": "空"},
+            {"url": "https://e.com/2", "title": "手書き", "updated": "2020-01"},
+            {"url": "https://e.com/3", "title": "取れない"},
+        ]
+    }
+
+    def fetcher(url):
+        found = "" if url.endswith("3") else "2025-03"
+        return cl.LinkResult("ok", 200, url, published=found)
+
+    cl.check_all(data, fetcher=fetcher)
+    one, two, three = data["references"]
+    assert one["published"] == "2025-03" and "updated" not in one
+    assert "published" not in two and two["updated"] == "2020-01"
+    assert "published" not in three and "updated" not in three
+
+
+@pytest.mark.parametrize("value", ["2025", "2025-3", "2025-13", "2025-03-01", 202503])
+def test_load_refs_rejects_a_date_that_is_not_year_and_month(tmp_path, value):
+    path = tmp_path / "a.json"
+    refs = [{"url": "https://e.com/1", "title": "a", "published": value}]
+    path.write_text(json.dumps({"references": refs}), encoding="utf-8")
+    with pytest.raises(ValueError, match="published"):
+        cl.load_refs(path)
+
+
+@pytest.mark.parametrize(
+    ("body", "status"),
+    [
+        # 画面に出ないところの言葉には反応しない
+        ('<p>本文</p><script>{"banner": "ログインしてください"}</script>', "ok"),
+        ('<p>本文</p><SCRIPT type="application/json">\n"members only"\n</SCRIPT >', "ok"),
+        ("<p>本文</p><style>/* login required */</style>", "ok"),
+        ("<p>本文</p><!-- 会員限定 -->", "ok"),
+        ("<p>本文</p><template><p>有料会員</p></template>", "ok"),
+        ("<p>本文</p><noscript>sign in to continue</noscript>", "ok"),
+        ('<p title="ログインが必要">本文</p>', "ok"),
+        ('<p>本文</p><script>var s = "会員限定', "ok"),  # 取得の上限で、途中で切れたスクリプト
+        # 画面に出る言葉は、今までどおり
+        ("<script>var a</script><p>この先は<b>会員</b>限定です</p>", "login"),
+        # 画面の文字がほとんど無いログインフォームは、大きいスクリプトがあっても分かる
+        ('<input type="password"><script>' + "x" * 3000 + "</script>", "login"),
+    ],
+)
+def test_classify_reads_only_visible_text(body, status):
+    assert cl.classify(200, "https://example.com/a", body).status == status

@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<style>
+/* 字の大きさは、スマホの横向き（約0.36倍で映る）で読める値。小さくしない（SKILL.md） */
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1920px;height:1080px;overflow:hidden;background:#13241F;font-family:"BIZ UDPGothic","BIZ UDGothic","Yu Gothic UI","Meiryo",sans-serif;color:#1E3932}
+.scene{position:absolute;inset:0;background:#13241F}
+.head{position:absolute;left:0;top:0;width:1920px;height:88px;display:flex;align-items:center;gap:28px;padding:0 32px;color:#F2F0EB;white-space:nowrap}
+.steps{display:flex;gap:8px}
+.steps span{font-size:28px;font-weight:700;padding:6px 16px;border-radius:999px;background:rgba(255,255,255,.1);color:rgba(242,240,235,.7)}
+.steps span.on{background:#00754A;color:#fff}
+.ttl{font-size:40px;font-weight:700;overflow:hidden;text-overflow:ellipsis}
+.vp{position:absolute;left:0;top:88px;width:1920px;height:836px;overflow:hidden;background:#0B1713}
+.vp img{position:absolute;left:0;top:0;transform-origin:0 0}
+.cap{position:absolute;left:0;top:924px;width:1920px;height:156px;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 48px;color:#F2F0EB;font-size:44px;line-height:1.45;overflow:hidden}
+.cap b{color:#9BE58A}
+.hl{position:absolute;border:4px solid #FF9F1C;border-radius:12px;pointer-events:none}
+.bub{position:absolute;max-width:820px;background:#fff;color:#1E3932;font-size:44px;font-weight:700;line-height:1.45;padding:20px 30px;border-radius:22px;border:5px solid #FF9F1C;box-shadow:0 12px 30px rgba(0,0,0,.35)}
+.click{position:absolute;width:100px;height:100px;margin:-50px 0 0 -50px;border-radius:50%;border:8px solid #FF9F1C}
+.center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#F2F0EB;padding:0 80px}
+.center .big{font-size:96px;font-weight:700;line-height:1.35}
+.center .sub{font-size:48px;margin-top:36px;color:rgba(242,240,235,.9);line-height:1.6}
+.center .tag{font-size:36px;margin-bottom:32px;padding:10px 30px;border-radius:999px;background:#00754A;color:#fff;font-weight:700}
+.skip .big{font-size:68px}
+.ff{font-size:120px;line-height:1;margin-bottom:26px;color:#9BE58A;letter-spacing:-20px}
+.bar{width:900px;height:18px;border-radius:9px;background:rgba(255,255,255,.14);margin-top:48px;overflow:hidden}
+.bar i{display:block;height:100%;background:#9BE58A}
+.note{font-size:36px;margin-top:28px;color:rgba(242,240,235,.75)}
+.flow{display:flex;align-items:stretch;justify-content:center;margin-top:56px}
+.node{width:440px;background:#F2F0EB;color:#1E3932;border-radius:22px;padding:34px 24px;font-size:36px;line-height:1.5}
+.node strong{display:block;font-size:44px;color:#00754A;margin-bottom:18px}
+.link{width:230px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;font-size:34px;font-weight:700;color:#9BE58A}
+.link i{display:block;font-style:normal;font-size:56px;line-height:1}
+</style></head><body>
+<div id="root"></div>
+<script>
+const DATA=/*DATA*/null;
+const SC=DATA.scenes, STEPS=DATA.steps||[];
+const VP={x:0,y:88,w:1920,h:836};
+const FADE=0.45, MOVE=0.8;
+const HL_PAD=12;                  // 強調枠の外側の広がり（線 4px ＋ 対象との余白 8px）
+const FIT_W=0.62, FIT_H=0.55;     // 注目する範囲が画面に占める割合（残りは吹き出しと周りの文脈）
+const MAX_ZOOM=2.8;               // CSS 1px を動画の何 px まで広げるか
+const MIN_TEXT=28;                // 読ませる画面内の文字の、動画上の下限 px
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+const ease=x=>{x=clamp(x);return x<.5?2*x*x:1-Math.pow(-2*x+2,2)/2;};
+const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const rich=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\n/g,'<br>');
+const root=document.getElementById('root');
+let TOTAL=0;
+
+SC.forEach((s,i)=>{
+  s.start=TOTAL; s.end=TOTAL+s.dur; TOTAL=s.end;
+  const el=document.createElement('div'); el.className='scene'; s.el=el;
+  if(s.type==='title'){
+    el.innerHTML=`<div class="center">${s.tag?`<div class="tag">${esc(s.tag)}</div>`:''}<div class="big">${rich(s.title)}</div>${s.sub?`<div class="sub">${rich(s.sub)}</div>`:''}</div>`;
+  }else if(s.type==='diagram'){
+    const arrow=(l={})=>`<div class="link">${l.to?`<div>${esc(l.to)}<i>→</i></div>`:''}${l.back?`<div><i>←</i>${esc(l.back)}</div>`:''}</div>`;
+    const flow=s.nodes.map((n,j)=>`${j?arrow((s.links||[])[j-1]):''}<div class="node"><strong>${esc(n.name)}</strong>${(n.items||[]).map(esc).join('<br>')}</div>`).join('');
+    el.innerHTML=`<div class="center skip"><div class="big">${rich(s.title)}</div><div class="flow">${flow}</div>${s.note?`<div class="note">${rich(s.note)}</div>`:''}</div>`;
+  }else if(s.type==='skip'){
+    el.innerHTML=`<div class="center skip"><div class="ff">▶▶</div><div class="big">${rich(s.title)}</div><div class="sub">${rich(s.sub||'')}</div><div class="bar"><i></i></div>${s.note?`<div class="note">${rich(s.note)}</div>`:''}</div>`;
+  }else{
+    const step=STEPS.indexOf(s.step);
+    el.innerHTML=`<div class="vp"><img src="${s.img}"></div>
+      <div class="head"><div class="steps">${STEPS.map((x,j)=>`<span class="${j===step?'on':''}">${j+1} ${esc(x)}</span>`).join('')}</div><div class="ttl">${rich(s.title||'')}</div></div>
+      <div class="cap"><div>${rich(s.cap||'')}</div></div>`;
+    (s.bubbles||[]).forEach(b=>{
+      if(b.target){b.hl=document.createElement('div'); b.hl.className='hl'; el.appendChild(b.hl);}
+      b.el=document.createElement('div'); b.el.className='bub'; b.el.innerHTML=rich(b.text); el.appendChild(b.el);
+    });
+    (s.clicks||[]).forEach(c=>{c.el=document.createElement('div'); c.el.className='click'; el.appendChild(c.el);});
+  }
+  root.appendChild(el);
+});
+
+// 画像の大きさ（CSS px）。dpr 倍で撮った画像は、dpr で割る
+function size(s){const img=s.el.querySelector('.vp img'), d=s.dpr||DATA.dpr||1; return {w:img.naturalWidth/d,h:img.naturalHeight/d,d};}
+// 範囲（無ければ全体）→ カメラ（倍率 k と中心）
+function camOf(s,rect){
+  const {w,h}=size(s), full=Math.min(VP.w/w,VP.h/h);
+  if(!rect) return {k:full,cx:w/2,cy:h/2};
+  const [x,y,rw,rh]=rect;
+  const k=clamp(Math.min(VP.w*FIT_W/rw,VP.h*FIT_H/rh),full,Math.max(full,s.maxZoom||MAX_ZOOM));
+  return {k,cx:x+rw/2,cy:y+rh/2};
+}
+// camera を書かなければ、吹き出しの対象へ自動で寄る
+function plan(s){
+  let keys=s.camera;
+  if(!keys){
+    keys=[];
+    (s.bubbles||[]).forEach(b=>{
+      const rect=b.zoom===false?null:(b.focus||b.target);
+      if(!rect) return;
+      const t=Math.max(b.t,keys.length?0:1.0);
+      keys.push({t,focus:rect});
+      if(rect) b.t=t+MOVE*0.75;   // 寄り終わるころに出す
+    });
+  }
+  s.keys=[{t:-MOVE,cam:camOf(s,null)},...keys.map(k=>({t:k.t,cam:camOf(s,k.focus)}))];
+}
+function view(s,lt){
+  let c=s.keys[0].cam;
+  for(const key of s.keys.slice(1)){
+    const p=ease((lt-key.t)/MOVE);
+    c={k:c.k+(key.cam.k-c.k)*p,cx:c.cx+(key.cam.cx-c.cx)*p,cy:c.cy+(key.cam.cy-c.cy)*p};
+  }
+  const {w,h}=size(s);
+  const axis=(center,len,room)=>len*c.k<=room?len/2:clamp(center,room/2/c.k,len-room/2/c.k);
+  const cx=axis(c.cx,w,VP.w), cy=axis(c.cy,h,VP.h);
+  return {k:c.k,map:([x,y])=>[VP.x+VP.w/2+(x-cx)*c.k,VP.y+VP.h/2+(y-cy)*c.k]};
+}
+// 吹き出しは、対象を隠さずに入る側（下・上・右・左の順）に置く
+function place(b,r){
+  const w=b.el.offsetWidth,h=b.el.offsetHeight,G=28;
+  const midX=r.x+r.w/2-w/2, midY=r.y+r.h/2-h/2;
+  const side={bottom:[midX,r.y+r.h+G],top:[midX,r.y-h-G],right:[r.x+r.w+G,midY],left:[r.x-w-G,midY]};
+  const fits={bottom:r.y+r.h+G+h<=VP.y+VP.h,top:r.y-h-G>=VP.y,right:r.x+r.w+G+w<=1920,left:r.x-w-G>=0};
+  const pos=b.pos||Object.keys(side).find(p=>fits[p])||'bottom';
+  const [L,T]=b.at||side[pos];
+  return [clamp(L,16,1920-w-16),clamp(T,VP.y+12,VP.y+VP.h-h-12)];
+}
+function renderAt(t){
+  SC.forEach((s,i)=>{
+    const lt=t-s.start;
+    const vis=t>=s.start-(i?FADE:0)&&t<s.end+(i===SC.length-1?1:0);
+    s.el.style.display=vis?'block':'none'; if(!vis) return;
+    s.el.style.opacity=i?clamp((t-(s.start-FADE))/FADE):1;
+    s.el.style.zIndex=i;
+    if(s.type==='skip'){s.el.querySelector('.bar i').style.width=(clamp(lt/s.dur)*100)+'%'; return;}
+    if(s.type!=='shot') return;
+    const v=view(s,lt), img=s.el.querySelector('.vp img');
+    const [ox,oy]=v.map([0,0]);
+    img.style.transform=`translate(${ox-VP.x}px,${oy-VP.y}px) scale(${v.k/size(s).d})`;
+    (s.bubbles||[]).forEach((b,j)=>{
+      const next=s.bubbles[j+1], until=b.until??(next?next.t-MOVE*0.75:null);
+      const on=clamp((lt-b.t)/0.3)*(until!=null?1-clamp((lt-until)/0.3):1);
+      b.el.style.opacity=on; if(b.hl) b.hl.style.opacity=on;
+      let r={x:960,y:VP.y+VP.h-60,w:0,h:0};
+      if(b.target){
+        const [x,y,w,h]=b.target,a=v.map([x,y]),z=v.map([x+w,y+h]);
+        const x1=clamp(a[0]-HL_PAD,4,1916),y1=clamp(a[1]-HL_PAD,VP.y+4,VP.y+VP.h-4),x2=clamp(z[0]+HL_PAD,4,1916),y2=clamp(z[1]+HL_PAD,VP.y+4,VP.y+VP.h-4);
+        r={x:x1,y:y1,w:x2-x1,h:y2-y1};
+        Object.assign(b.hl.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px'});
+      }
+      const [L,T]=place(b,r);
+      Object.assign(b.el.style,{left:L+'px',top:T+'px',transform:`scale(${0.92+0.08*ease(on)})`});
+    });
+    (s.clicks||[]).forEach(c=>{
+      const q=clamp((lt-c.t)/0.6),[x,y]=v.map(c.at);
+      c.el.style.display=(lt>=c.t&&q<1)?'block':'none';
+      Object.assign(c.el.style,{left:x+'px',top:y+'px',opacity:1-q,transform:`scale(${0.4+q*1.2})`});
+    });
+  });
+}
+// 静止画で確かめる時刻（場面内の秒）。カメラが止まり、吹き出しが出たところ
+function stops(s){
+  if(s.type!=='shot') return [s.dur/2];
+  const ts=(s.bubbles||[]).map(b=>Math.min(b.t+0.5,s.dur-0.1));
+  return ts.length?ts:[s.dur/2];
+}
+// スマホで読めるか・読み切れるかの点検
+function check(){
+  const out=[], len=t=>t.replace(/\*\*|\n/g,'').length;
+  SC.forEach((s,i)=>{
+    if(s.type!=='shot') return;
+    const say=m=>out.push(`場面${i}（${(s.title||'').replace(/\n/g,' ')}）: ${m}`);
+    const text=s.textPx||DATA.textPx||14, d=size(s).d;
+    if(len(s.cap||'')>80) say(`字幕が長い（${len(s.cap)}字。80字まで）`);
+    if(s.el.querySelector('.cap>div').getClientRects().length&&s.el.querySelector('.cap>div').offsetHeight>140) say('字幕が2行に収まらない');
+    (s.bubbles||[]).forEach((b,j)=>{
+      const next=s.bubbles[j+1], until=b.until??(next?next.t-MOVE*0.75:s.dur);
+      const k=view(s,Math.min(b.t+0.5,s.dur)).k, px=text*k, name=`吹き出し${j}`;
+      if(b.target&&b.zoom!==false&&px<MIN_TEXT) say(`${name}: 画面内の文字が ${px.toFixed(0)}px（${MIN_TEXT}px 以上）。focus で狭い範囲に寄るか、狭い幅で撮り直す`);
+      if(k/d>1.5) say(`${name}: 画像を ${(k/d).toFixed(1)} 倍に引き伸ばしていて、ぼやける。dpr 2 で撮り直す`);
+      if(len(b.text)>40) say(`${name}: 文が長い（${len(b.text)}字。40字まで）`);
+      const need=len(b.text)/7+1.2;
+      if(until-b.t<need) say(`${name}: 表示が ${(until-b.t).toFixed(1)} 秒（読むには ${need.toFixed(1)} 秒以上）`);
+    });
+  });
+  return out;
+}
+Promise.all([...document.images].map(i=>i.decode())).then(()=>document.fonts.ready).then(()=>{
+  SC.forEach(s=>{if(s.type==='shot'){s.el.style.display='block'; plan(s);}});
+  renderAt(0); window.READY=true;
+}).catch(e=>{window.FAILED=String(e);});
+</script></body></html>

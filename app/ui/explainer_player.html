@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>explainer</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{width:1920px;height:1080px;overflow:hidden;background:#f6f7f9;color:#1f2430;font-family:"Noto Sans CJK JP","Noto Sans JP","Hiragino Sans","Yu Gothic",Meiryo,sans-serif}
+#stage{position:relative;width:1920px;height:1080px}
+.scene{position:absolute;inset:0;padding:96px 120px 120px}
+.tag{position:absolute;left:120px;top:44px;font-size:28px;font-weight:700;color:#4b5563}
+.outside{position:absolute;right:120px;top:36px;font-size:30px;font-weight:700;color:#7a3e00;background:#fff1d6;border:3px solid #e0a030;border-radius:12px;padding:6px 20px}
+h2{font-size:56px;line-height:1.3;margin-top:36px;font-weight:700}
+.cover{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding-left:200px}
+.cover h1{font-size:96px;line-height:1.3;font-weight:700;max-width:1500px}
+.cover p{font-size:44px;color:#4b5563;margin-top:40px;max-width:1500px}
+.cover .bar{width:160px;height:10px;background:#2563eb;border-radius:5px;margin-bottom:48px}
+.fig{position:absolute;left:120px;right:120px;top:240px;bottom:260px;display:flex;align-items:center;justify-content:center;gap:28px}
+.box,.step,.col{background:#fff;border:4px solid #cbd5e1;border-radius:20px;padding:28px 32px;transition:none}
+.box{flex:1;text-align:center;min-height:240px;display:flex;flex-direction:column;justify-content:center}
+.box b{font-size:44px}.box span{font-size:32px;color:#4b5563;margin-top:14px}
+.arrow{font-size:72px;color:#2563eb;flex:none}
+.steps{gap:16px}
+.step{flex:1;text-align:center;font-size:36px;font-weight:700;min-height:240px;display:flex;align-items:center;justify-content:center;line-height:1.4}
+.col{flex:1;align-self:stretch}
+.col b{display:block;font-size:44px;margin-bottom:20px;color:#1d4ed8}
+.col li{font-size:34px;line-height:1.5;margin:0 0 14px 1.2em}
+table{border-collapse:collapse;width:100%;font-size:34px;background:#fff}
+th,td{border:3px solid #cbd5e1;padding:16px 24px;text-align:left;line-height:1.4}
+th{background:#e8eefc;font-size:34px}
+tr.focus td,td.focus,th.focus,.focus{outline:6px solid #2563eb;outline-offset:-6px;background:#eaf1ff}
+.summary{position:absolute;left:120px;right:120px;top:240px;display:flex;gap:48px}
+.summary>div{flex:1}
+.summary h3{font-size:40px;margin-bottom:20px;color:#1d4ed8}
+.summary li{font-size:36px;line-height:1.5;margin:0 0 14px 1.2em}
+.glyph{font-family:"DejaVu Sans","Noto Sans Symbols2","Noto Sans Symbols",sans-serif;font-size:1.5em;line-height:1}
+td{text-align:center}td:first-child{text-align:left}
+.bubble{position:absolute;left:120px;right:120px;bottom:100px;background:#1f2937;color:#fff;font-size:44px;line-height:1.45;border-radius:24px;padding:24px 40px;max-height:220px;display:flex;align-items:center}
+.bubble.out{background:#7a3e00}
+.bubble i{font-style:normal;font-size:28px;font-weight:700;color:#ffd58a;margin-right:24px;white-space:nowrap}
+#prog{position:absolute;left:0;bottom:0;height:10px;background:#2563eb}
+</style></head><body><div id="stage"></div>
+<script>
+const D=/*DATA*/null; const FADE=0.3;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=s=>esc(s).replace(/[\u25CB-\u25D5\u25A0-\u25A1\u2605\u2606]/g,m=>`<span class="glyph">${m}</span>`);  // 丸・四角・星などの記号は、大きく
+const stage=document.getElementById('stage');
+function fig(s,f){
+  const cls=i=>i===f?' focus':'';
+  if(s.type==='boxes') return '<div class="fig">'+s.items.map((n,i)=>`<div class="box${cls(i)}"><b>${esc(n.name||n)}</b>${n.note?`<span>${esc(n.note)}</span>`:''}</div>`).join('<div class="arrow" aria-hidden="true">→</div>')+'</div>';
+  if(s.type==='steps') return '<div class="fig steps">'+s.items.map((t,i)=>`<div class="step${cls(i)}">${fmt(t)}</div>`).join('')+'</div>';
+  if(s.type==='compare') return '<div class="fig">'+s.columns.map((c,i)=>`<div class="col${cls(i)}"><b>${esc(c.name)}</b><ul>${c.points.map(p=>`<li>${fmt(p)}</li>`).join('')}</ul></div>`).join('')+'</div>';
+  if(s.type==='table') return '<div class="fig"><table><tr>'+s.head.map(h=>`<th>${esc(h)}</th>`).join('')+'</tr>'+s.rows.map((r,i)=>`<tr class="${i===f?'focus':''}">`+r.map((c,j)=>j===0?`<th>${esc(c)}</th>`:`<td>${fmt(c)}</td>`).join('')+'</tr>').join('')+'</table></div>';
+  if(s.type==='summary') return `<div class="summary"><div><h3>分かったこと</h3><ul>${s.points.map((p,i)=>`<li class="${i===f?'focus':''}">${esc(p)}</li>`).join('')}</ul></div>${s.next.length?`<div><h3>次に調べること</h3><ul>${s.next.map(p=>`<li>${esc(p)}</li>`).join('')}</ul></div>`:''}</div>`;
+  return '';
+}
+function sceneAt(t){return D.scenes.find(s=>t>=s.start&&t<s.start+s.dur)||D.scenes[D.scenes.length-1];}
+function renderAt(t){
+  const s=sceneAt(t), lt=t-s.start;
+  const b=(s.bubbles||[]).find(b=>lt>=b.t&&lt<b.until);
+  const f=b&&typeof b.focus==='number'?b.focus:-1;
+  const op=Math.min(1,lt/FADE);  // 場面の切り替えは、短い淡い出入り
+  let h;
+  if(s.type==='cover') h=`<div class="scene cover" style="opacity:${op}"><div class="bar"></div><h1>${esc(s.title)}</h1>${s.sub?`<p>${esc(s.sub)}</p>`:''}</div>`;
+  else{
+    const out=s.outside||(b&&b.outside);
+    h=`<div class="scene" style="opacity:${op}"><div class="tag">${esc(D.title)}</div>${out?'<div class="outside">資料の外の説明</div>':''}<h2>${esc(s.title)}</h2>${fig(s,f)}`
+     +(b?`<div class="bubble${b.outside?' out':''}" style="opacity:${Math.min(1,(lt-b.t)/FADE)}">${b.outside?'<i>資料の外</i>':''}<span>${esc(b.text)}</span></div>`:'')+'</div>';
+  }
+  stage.innerHTML=h+`<div id="prog" style="width:${Math.min(1,t/D.total)*1920}px"></div>`;
+}
+// 確認用の静止画: 場面ごとに、図だけの瞬間と、吹き出しごとの瞬間
+function stops(s){return s.type==='cover'?[1.5]:[1.0,...(s.bubbles||[]).map(b=>b.t+0.8)];}
+renderAt(0);
+</script></body></html>

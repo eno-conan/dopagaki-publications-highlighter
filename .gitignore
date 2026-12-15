@@ -1,6 +1,13 @@
 # 雑誌PDF（巨大かつ著作物なので、元PDFも切り出し・ハイライト付きもコミットしない）
 *.pdf
 
+# 会計の記載例（架空）と、別表四の関係図は、PDF もコミットする（オリジナルの説明資料で、著作物のPDFではない）
+!accounting/記載例/*記載例（架空）.pdf
+!accounting/記載例/別表四のひも付き図.pdf
+
+# 動画（デモの録画など。大きいのでコミットしない）
+*.mp4
+
 # 生成物。highlights/*.json から build_issue.py でいつでも作り直せる
 **/highlights/*.html
 
@@ -8,12 +15,17 @@
 # フォルダ自体は .gitkeep で残す（GitHub 上でも存在を確認できるように）
 work-gai/*
 !work-gai/.gitkeep
+# 画面の見た目の確認（ui_tour.py）のまとめだけはコミットする。中のスクリーンショットや作業用の入れ物は、コミットしない
+!work-gai/ui-tour/
+work-gai/ui-tour/*
+!work-gai/ui-tour/ui-tour.pdf
 
 # Python / uv
 .venv/
 __pycache__/
 .pytest_cache/
 .ruff_cache/
+app/mutants/
 *.tmp
 
 # この PC 用の設定（権限の許可リストなど）
@@ -23,16 +35,36 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
+# 評価ケース（eval_run.py）の本文は、著作物なのでコミットしない
+eval/cases/*/source.txt
+
+# 参考文献の集計を、最後にバケットと合わせた時刻（reference_domains.py）
+output/.reference-domains.synced
+
 # 見張り（watch.py）が起動した Claude の経過
 **/claude-run.log
 **/claude-plan.log
 **/claude-change.log
 **/claude-change.hash
+**/claude-split-question
 **/claude-stopped.json
 
 # 使用例のPDF（架空の内容。examples/make_sample.py で作った）だけはコミットする
 !examples/**/*.pdf
+# 構成図（自分で書いたもの。architecture_pdf.py で作る）
+!docs/architecture-gcp.pdf
+
+# Terraform（state とプロバイダは手元にだけ置く）
+infra/**/.terraform/
+infra/**/*.tfstate
+infra/**/*.tfstate.*
+infra/**/*.tfvars
+infra/**/tfplan
 
 # 作業フォルダ。読んだ本・雑誌の記録（引用を含む）が入るので、公開リポジトリにはコミットしない
 output/*
 !output/.gitkeep
+
+# これまでの指示のまとめ。元のプロンプトを含むので、公開リポジトリにはコミットしない
+.steering/*
+!.steering/.gitkeep

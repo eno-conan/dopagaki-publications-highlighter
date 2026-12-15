@@ -8,6 +8,8 @@
       "Bash(git status*)",
       "Bash(git diff*)",
       "Bash(git log*)",
+      "Bash(git add*)",
+      "Bash(git commit*)",
       "WebFetch(domain:www.langchain.com)",
       "WebFetch(domain:martinfowler.com)",
       "WebFetch(domain:claude.com)",
@@ -19,8 +21,20 @@
       "Bash(git push -f*)",
       "Bash(git reset --hard*)",
       "Bash(git clean*)",
-      "Bash(git add *.pdf*)",
       "Bash(rm -rf*)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/ruff_format.py\""
+          }
+        ]
+      }
     ]
   }
 }

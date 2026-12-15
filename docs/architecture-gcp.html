@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Google Cloud の構成</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* 色・書体・角丸は design/tokens.json の値（tests/test_architecture_doc.py が、ここに無い色が混ざっていないか確かめる） */
+:root{
+  --house:#1E3932;        /* color.brand.houseGreen = text.primary */
+  --accent:#00754A;       /* color.semantic.action.primary */
+  --accent-light:#D4E9E2; /* color.brand.greenLight */
+  --white:#FFFFFF;        /* color.neutral.white */
+  --subtle:#F4F4F4;       /* background.subtle */
+  --border:#D8D8D8;       /* border.default */
+  --border-subtle:#E0E0E0;/* border.subtle */
+  --text-2:#6D6D6D;       /* text.secondary */
+  --muted:#8A8A8A;        /* text.muted */
+  --radius:12px;          /* radius.card */
+}
+@page{size:A4 landscape;margin:0}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--white);color:var(--house);
+  font-family:"NotoSansJP","Noto Sans JP","Yu Gothic UI","Yu Gothic","Meiryo",sans-serif;
+  -webkit-print-color-adjust:exact;print-color-adjust:exact}
+.page{width:297mm;height:210mm;position:relative;overflow:hidden;background:var(--white);page-break-after:always;break-after:page}
+.page:last-child{page-break-after:auto;break-after:auto}
+svg{display:block;width:100%;height:100%}
+svg text{font-family:inherit}
+.h1{font-size:24px;font-weight:700;fill:var(--house);letter-spacing:-0.01em}
+.meta{font-size:12px;fill:var(--text-2)}
+.lane{font-size:11px;font-weight:700;fill:var(--accent);letter-spacing:.08em}
+.rule{stroke:var(--border-subtle);stroke-width:1}
+.node{fill:var(--white);stroke:var(--border);stroke-width:1;rx:12}
+.node.core{stroke:var(--accent);stroke-width:1.5}
+.node.fill{fill:var(--accent-light);stroke:var(--accent)}
+.t1{font-size:13px;font-weight:700;fill:var(--house)}
+.t2{font-size:10.5px;fill:var(--text-2)}
+.t3{font-size:10.5px;fill:var(--house)}
+/* IAM（権限）の札: 白い面・鍵のアイコン・番号。流れの番号（緑の丸）と区別する */
+.iam-b{fill:var(--white);stroke:var(--accent);stroke-width:1.2}
+.iam-n{font-size:11px;font-weight:700;fill:var(--accent)}
+.group{fill:none;stroke:var(--muted);stroke-width:1;stroke-dasharray:4 3;rx:12}
+.glabel{font-size:10px;fill:var(--text-2)}
+.flow{stroke:var(--house);stroke-width:1.5;fill:none}
+.flow.dash{stroke-dasharray:5 4}
+.num-c{fill:var(--accent)}
+.num-t{font-size:11px;font-weight:700;fill:var(--white);text-anchor:middle;dominant-baseline:central}
+.cap{font-size:10px;fill:var(--text-2)}
+/* 運用（デプロイ）の流れ。アプリの動きの番号（緑の丸）と区別する: 濃い緑の丸・英字 */
+.ops-c{fill:var(--house)}
+.ops-t{font-size:11px;font-weight:700;fill:var(--white);text-anchor:middle;dominant-baseline:central}
+
+/* 2 ページ目 */
+.p2{padding:13mm 15mm 11mm}
+.p2 h1{font-size:24px;margin:0 0 4px;font-weight:700;letter-spacing:-0.01em}
+.p2 .meta{margin:0 0 10px;font-size:12px;color:var(--text-2)}
+.p2 hr{border:0;border-top:1px solid var(--border-subtle);margin:0 0 12px}
+.cols{display:grid;grid-template-columns:1.55fr 1fr;gap:10mm}
+h2{font-size:11px;font-weight:700;color:var(--accent);letter-spacing:.08em;margin:0 0 6px}
+ol.steps{list-style:none;margin:0;padding:0}
+ol.steps li{display:grid;grid-template-columns:30px 1fr;gap:8px;padding:6px 0;border-top:1px solid var(--border-subtle)}
+ol.steps li:first-child{border-top:0}
+.n{font-size:20px;font-weight:700;color:var(--accent);line-height:1.1;font-variant-numeric:tabular-nums}
+.fig{display:inline-block;margin-left:8px;padding:0 7px;border-radius:9999px;background:var(--accent-light);color:var(--accent);font-size:10px;font-weight:700;vertical-align:1px}
+.st{font-size:12px;font-weight:700;margin:0}
+.sd{font-size:10.5px;color:var(--text-2);margin:2px 0 0;line-height:1.55}
+.block{margin-bottom:12px}
+.block ul{margin:0;padding-left:16px}
+.block li{font-size:10.5px;line-height:1.6;margin:0 0 3px}
+.block p{font-size:10.5px;line-height:1.6;margin:0 0 3px;color:var(--house)}
+.note{font-size:10px;color:var(--text-2)}
+code{font-family:inherit;background:var(--subtle);border-radius:4px;padding:0 3px}
+</style>
+</head>
+<body>
+
+<!-- 1 ページ目: 構成図 -->
+<section class="page" aria-label="構成図">
+<svg viewBox="0 0 1123 794" role="img" aria-labelledby="t1 d1" xmlns="http://www.w3.org/2000/svg">
+  <title id="t1">Google Cloud の構成図</title>
+  <desc id="d1">あなたのブラウザから、IAP を通って Cloud Run のサービスに入る。サービスは取り込みと作業の 2 つの Job を起動する。Web ページの URL を送ったときは、取り込みの Job が公開ページを PDF にする。Job は Cloud Storage に作業フォルダを置き、Claude と GitHub を使う。GitHub は、質問の Issue を置くリポジトリと、サマリー Issue を置くリポジトリの 2 つに分けられる。別の流れとして、GitHub Actions がイメージを Artifact Registry に置き、サービスと Job を入れ替える。</desc>
+  <defs>
+    <symbol id="key" viewBox="0 0 24 24"><circle cx="7.5" cy="12" r="3.5" fill="none" stroke="#00754A" stroke-width="2"/><path d="M11 12h10M17.5 12v3.5M21 12v2.5" fill="none" stroke="#00754A" stroke-width="2" stroke-linecap="round"/></symbol>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#1E3932"/>
+    </marker>
+  </defs>
+
+  <!-- 見出し -->
+  <text class="h1" x="40" y="56">Google Cloud の構成</text>
+  <text class="meta" x="40" y="78">東京リージョン（asia-northeast1）・2026-11-24 時点</text>
+  <line class="rule" x1="40" y1="96" x2="1083" y2="96"/>
+
+  <!-- 帯 -->
+  <text class="lane" x="40" y="122">あなた側</text>
+  <text class="lane" x="280" y="122">GOOGLE CLOUD プロジェクト</text>
+  <text class="lane" x="890" y="122">外部サービス</text>
+  <line class="rule" x1="260" y1="108" x2="260" y2="758"/>
+  <line class="rule" x1="870" y1="108" x2="870" y2="758"/>
+
+  <!-- 手元 -->
+  <rect class="node" x="40" y="140" width="200" height="84"/>
+  <text class="t1" x="52" y="164">ブラウザ（使う）</text>
+  <text class="t2" x="52" y="184">画面を開く・PDF を送る・回答する</text>
+  <text class="t2" x="52" y="200">Google アカウントでログイン</text>
+
+  <text class="lane" x="40" y="548">運用（デプロイ）</text>
+  <rect class="node" x="40" y="572" width="200" height="84"/>
+  <image href="images/brand/github/invertocat-black.svg" x="52" y="579" width="20" height="20"/>
+  <text class="t1" x="78" y="596">GitHub Actions（CI）</text>
+  <text class="t2" x="52" y="616">main に push → テスト → build</text>
+  <text class="t2" x="52" y="632">→ 入れ替え（鍵なしで認証）</text>
+
+  <text class="lane" x="40" y="308">構築のときに、PC でやったこと</text>
+  <text class="t3" x="40" y="330">・terraform apply（変えるときだけ）</text>
+  <text class="t3" x="40" y="350">・OAuth 同意画面と</text>
+  <text class="t3" x="40" y="366">　OAuth クライアント（IAP 用）</text>
+  <text class="t3" x="40" y="386">・Secret の値の入力</text>
+  <text class="t3" x="40" y="402">　（Claude と GitHub のトークン）</text>
+  <text class="t3" x="40" y="422">・GitHub のリポジトリ変数（CI 用）</text>
+  <text class="cap" x="40" y="442">ほかは、すべて Terraform と CI</text>
+
+  <!-- GOOGLE CLOUD: 画面側 -->
+  <rect class="node" x="280" y="140" width="160" height="84"/>
+  <image href="images/brand/google-cloud/identity-aware-proxy.svg" x="292" y="147" width="20" height="20"/>
+  <text class="t1" x="318" y="164">IAP</text>
+  <text class="t2" x="292" y="184">Google ログインと許可リスト</text>
+  <text class="t2" x="292" y="200">許可は 1 アカウントだけ</text>
+
+  <rect class="node core" x="470" y="140" width="360" height="84"/>
+  <image href="images/brand/google-cloud/cloud-run.svg" x="482" y="147" width="20" height="20"/>
+  <text class="t1" x="508" y="164">Cloud Run サービス dopagaki</text>
+  <text class="t2" x="482" y="184">画面・最大 1 台・使わない間は 0 台</text>
+  <text class="t2" x="482" y="200">Claude は動かさず、Job を起動するだけ</text>
+
+  <!-- Job -->
+
+  <rect class="group" x="462" y="290" width="376" height="104"/>
+  <rect class="node core" x="470" y="300" width="170" height="84"/>
+  <image href="images/brand/google-cloud/cloud-run.svg" x="482" y="307" width="20" height="20"/>
+  <text class="t1" x="508" y="324">Job dopagaki-tick</text>
+  <text class="t2" x="482" y="344">回答の確定で、画面が起動</text>
+  <text class="t2" x="482" y="360">回答を反映して Claude で作業</text>
+  <rect class="node core" x="660" y="300" width="170" height="84"/>
+  <image href="images/brand/google-cloud/cloud-run.svg" x="672" y="307" width="20" height="20"/>
+  <text class="t1" x="698" y="324">Job dopagaki-import</text>
+  <text class="t2" x="672" y="344">取り込み（URL は PDF 化）</text>
+  <text class="t2" x="672" y="360">分割案と質問の Issue を作る</text>
+  <text class="glabel" x="280" y="408">Job は同じイメージ・2 vCPU・4 GiB</text>
+  <text class="glabel" x="280" y="422">上限は tick 40 分・import 60 分</text>
+
+  <!-- 保存先 -->
+  <rect class="node fill" x="280" y="440" width="550" height="86"/>
+  <image href="images/brand/google-cloud/cloud-storage.svg" x="292" y="447" width="20" height="20"/>
+  <text class="t1" x="318" y="464">Cloud Storage　&lt;プロジェクトID&gt;-data</text>
+  <text class="t3" x="292" y="484">取り込み待ちの PDF</text>
+  <text class="t3" x="292" y="500">本ごとの作業フォルダ（分割案・重要箇所・参考文献・マーカー付き PDF・使用量・ログ）</text>
+  <text class="t2" x="292" y="516">GCS FUSE でフォルダとして見える・7 日たったファイルは自動で削除</text>
+
+  <!-- 支える仕組み -->
+  <text class="lane" x="280" y="548">プラットフォームサービス</text>
+  <rect class="node" x="280" y="556" width="160" height="70"/>
+  <image href="images/brand/google-cloud/artifact-registry.svg" x="292" y="563" width="20" height="20"/>
+  <text class="t1" x="318" y="580">Artifact Registry</text>
+  <text class="t2" x="292" y="600">イメージの置き場</text>
+  <text class="t2" x="292" y="616">最新 3 つだけ残す</text>
+  <rect class="node" x="470" y="556" width="170" height="70"/>
+  <image href="images/brand/google-cloud/secret-manager.svg" x="482" y="563" width="20" height="20"/>
+  <text class="t1" x="508" y="580">Secret Manager</text>
+  <text class="t2" x="482" y="600">claude-oauth-token</text>
+  <text class="t2" x="482" y="616">gh-token</text>
+  <rect class="node" x="660" y="556" width="170" height="70"/>
+  <image href="images/brand/google-cloud/cloud-logging.svg" x="672" y="563" width="20" height="20"/>
+  <text class="t1" x="698" y="580">Cloud Logging</text>
+  <text class="t2" x="672" y="600">claude_usage（使用量）を</text>
+  <text class="t2" x="672" y="616">Job が 1 行ずつ出力</text>
+
+  <rect class="node" x="280" y="638" width="550" height="93"/>
+  <text class="t1" x="292" y="658">IAM（権限）</text>
+  <g transform="translate(292,668)"><rect class="iam-b" width="36" height="18" rx="9"/><use href="#key" x="6" y="3" width="12" height="12"/><text class="iam-n" x="22" y="13">1</text></g>
+  <text class="t2" x="338" y="681">dopagaki-app: 画面・Job の実行用。バケットと Secret を使い、Job を操作する</text>
+  <g transform="translate(292,689)"><rect class="iam-b" width="36" height="18" rx="9"/><use href="#key" x="6" y="3" width="12" height="12"/><text class="iam-n" x="22" y="13">2</text></g>
+  <text class="t2" x="338" y="702">IAP のサービスエージェント: Cloud Run のサービスを呼べる唯一の主体</text>
+  <g transform="translate(292,710)"><rect class="iam-b" width="36" height="18" rx="9"/><use href="#key" x="6" y="3" width="12" height="12"/><text class="iam-n" x="22" y="13">3</text></g>
+  <text class="t2" x="338" y="723">許可した 1 アカウント: IAP を通って、画面に入れる</text>
+
+  <text class="cap" x="40" y="482">アイコンは、Google Cloud と GitHub の</text>
+  <text class="cap" x="40" y="496">公式のもの（docs/images/brand/）</text>
+
+  <!-- 外部 -->
+  <rect class="node" x="890" y="140" width="193" height="72"/>
+  <text class="t1" x="902" y="164">公開 Web ページ</text>
+  <text class="t2" x="902" y="184">URL で渡したページを開く</text>
+  <text class="t2" x="902" y="200">取り込みの Job が PDF にする</text>
+  <rect class="node" x="890" y="285" width="193" height="72"/>
+  <text class="t1" x="902" y="309">Claude（Anthropic）</text>
+  <text class="t2" x="902" y="329">claude -p で重要箇所などを選ぶ</text>
+  <text class="t2" x="902" y="345">サブスクリプションのトークン</text>
+  <rect class="group" x="890" y="369" width="193" height="243"/>
+  <image href="images/brand/github/invertocat-black.svg" x="902" y="376" width="20" height="20"/>
+  <text class="t1" x="928" y="393">GitHub（private）</text>
+  <text class="t2" x="902" y="413">用途で、リポジトリを 2 つに分ける</text>
+  <rect class="node" x="900" y="424" width="173" height="84"/>
+  <text class="t1" x="912" y="446">質問用リポジトリ</text>
+  <text class="t2" x="912" y="464">質問の Issue（こたえる）</text>
+  <text class="t2" x="912" y="480">画面と Job が読み書き</text>
+  <text class="t2" x="912" y="496">回答はスマホのアプリでも可</text>
+  <rect class="node" x="900" y="516" width="173" height="84"/>
+  <text class="t1" x="912" y="538">サマリー用リポジトリ</text>
+  <text class="t2" x="912" y="556">サマリー Issue（よむ）</text>
+  <text class="t2" x="912" y="572">要約・参考文献を載せる</text>
+  <text class="t2" x="912" y="588">Job が書き、画面が読む</text>
+
+  <!-- IAM の札（紐づく場所）: 1 dopagaki-app（サービス・Job・バケット・Secret）／2 IAP のサービスエージェント／3 許可した 1 アカウント -->
+  <g transform="translate(740,131)"><rect class="iam-b" width="36" height="18" rx="9"/><use href="#key" x="6" y="3" width="12" height="12"/><text class="iam-n" x="22" y="13">1</text></g>
+  <g transform="translate(786,131)"><rect class="iam-b" width="36" height="18" rx="9"/><use href="#key" x="6" y="3" width="12" height="12"/><text class="iam-n" x="22" y="13">2</text></g>
+  <g transform="translate(396,131)"><rect class="iam-b" width="36" height="18" rx="9"/><use href="#key" x="6" y="3" width="12" height="12"/><text class="iam-n" x="22" y="13">3</text></g>
+  <g transform="translate(596,291)"><rect class="iam-b" width="36" height="18" rx="9"/><use href="#key" x="6" y="3" width="12" height="12"/><text class="iam-n" x="22" y="13">1</text></g>
+  <g transform="translate(786,291)"><rect class="iam-b" width="36" height="18" rx="9"/><use href="#key" x="6" y="3" width="12" height="12"/><text class="iam-n" x="22" y="13">1</text></g>
+  <g transform="translate(786,431)"><rect class="iam-b" width="36" height="18" rx="9"/><use href="#key" x="6" y="3" width="12" height="12"/><text class="iam-n" x="22" y="13">1</text></g>
+  <g transform="translate(596,547)"><rect class="iam-b" width="36" height="18" rx="9"/><use href="#key" x="6" y="3" width="12" height="12"/><text class="iam-n" x="22" y="13">1</text></g>
+
+  <!-- 流れ -->
+  <!-- 1 ブラウザ → IAP -->
+  <line class="flow" x1="240" y1="182" x2="278" y2="182" marker-end="url(#ah)"/>
+  <circle class="num-c" cx="259" cy="164" r="10"/><text class="num-t" x="259" y="164">1</text>
+  <!-- 2 IAP → サービス -->
+  <line class="flow" x1="440" y1="182" x2="468" y2="182" marker-end="url(#ah)"/>
+  <circle class="num-c" cx="454" cy="164" r="10"/><text class="num-t" x="454" y="164">2</text>
+  <!-- 3 サービス → Job（起動） -->
+  <line class="flow dash" x1="555" y1="224" x2="555" y2="298" marker-end="url(#ah)"/>
+  <line class="flow dash" x1="745" y1="224" x2="745" y2="298" marker-end="url(#ah)"/>
+  <circle class="num-c" cx="555" cy="261" r="10"/><text class="num-t" x="555" y="261">3</text>
+  <circle class="num-c" cx="745" cy="261" r="10"/><text class="num-t" x="745" y="261">3</text>
+  <!-- 4 保存先（Job・サービス） -->
+  <line class="flow" x1="555" y1="394" x2="555" y2="438" marker-start="url(#ah)" marker-end="url(#ah)"/>
+  <line class="flow" x1="745" y1="394" x2="745" y2="438" marker-start="url(#ah)" marker-end="url(#ah)"/>
+  <line class="flow" x1="650" y1="224" x2="650" y2="438" marker-start="url(#ah)" marker-end="url(#ah)"/>
+  <circle class="num-c" cx="650" cy="261" r="10"/><text class="num-t" x="650" y="261">4</text>
+  <circle class="num-c" cx="555" cy="416" r="10"/><text class="num-t" x="555" y="416">4</text>
+  <!-- 5 Job → 外部 -->
+  <line class="flow" x1="838" y1="321" x2="888" y2="321" marker-end="url(#ah)"/>
+  <line class="flow" x1="838" y1="381" x2="888" y2="381" marker-end="url(#ah)"/>
+  <circle class="num-c" cx="864" cy="302" r="10"/><text class="num-t" x="864" y="302">5</text>
+  <!-- 5 取り込みの Job → 公開 Web ページ（URL で渡したときだけ） -->
+  <polyline class="flow" points="838,306 850,306 850,176 888,176" marker-end="url(#ah)"/>
+  <circle class="num-c" cx="868" cy="158" r="10"/><text class="num-t" x="868" y="158">5</text>
+  <!-- A 運用: GitHub Actions → Registry（イメージの push。サービスと Job の入れ替えも CI が行う） -->
+  <line class="flow" x1="240" y1="598" x2="278" y2="598" marker-end="url(#ah)"/>
+  <circle class="ops-c" cx="259" cy="580" r="10"/><text class="ops-t" x="259" y="580">A</text>
+
+  <!-- 凡例 -->
+  <g transform="translate(40,672)"><rect class="iam-b" width="36" height="18" rx="9"/><use href="#key" x="6" y="3" width="12" height="12"/><text class="iam-n" x="22" y="13">1</text></g>
+  <text class="cap" x="86" y="685">IAM の権限（右の欄と同じ番号）</text>
+  <line class="flow" x1="40" y1="700" x2="76" y2="700" marker-end="url(#ah)"/>
+  <text class="cap" x="86" y="704">データフロー</text>
+  <line class="flow dash" x1="40" y1="720" x2="76" y2="720" marker-end="url(#ah)"/>
+  <text class="cap" x="86" y="724">トリガー（Job の開始）</text>
+  <circle class="ops-c" cx="58" cy="740" r="9"/><text class="ops-t" x="58" y="740">A</text>
+  <text class="cap" x="86" y="744">運用の流れ（デプロイ）</text>
+  <text class="cap" x="40" y="764">丸の番号と記号は、2 ページ目の「図」</text>
+</svg>
+</section>
+
+<!-- 2 ページ目: 流れと決めごと -->
+<section class="page p2" aria-label="処理の流れと決めごと">
+  <h1>1 冊を取り込むときの流れ</h1>
+  <p class="meta">左の数字は手順の順番。「図」の番号は、1 ページ目の矢印の番号（A は運用＝デプロイの流れ）。「画面」は Cloud Run のサービス、「Job」は作業（tick）と取り込み（import）。</p>
+  <hr>
+  <div class="cols">
+    <div>
+      <h2>流れ</h2>
+      <ol class="steps">
+        <li><span class="n">1</span><div><p class="st">PDF か Web ページの URL を、画面から送る<span class="fig">図 1・2・4</span></p><p class="sd">ブラウザ → IAP → サービス。PDF は 16 MB ずつに分けて送り、サービスが 1 つの PDF につなぎ直して、取り込み待ちの場所に置く（上限 100 MB）。URL は、1 回に 3 つまで（名前と組で）送れる。サービスは、1 つずつ確かめて、変換待ちの印を取り込み待ちの場所に置く（内部ネットワークの URL・同じ URL の重なりは断る）。</p></div></li>
+        <li><span class="n">2</span><div><p class="st">取り込みを始める<span class="fig">図 3・4・5</span></p><p class="sd">サービスが、Cloud Run の API で import の Job を起動する。URL のときは、Job が公開ページを Chromium で開いて PDF にする（ログインが要るページなどは、画面に理由が出る）。Job が PDF を本ごとの作業フォルダに移し、Claude が分割案を作って、質問用リポジトリに質問の Issue を作る。</p></div></li>
+        <li><span class="n">3</span><div><p class="st">回答する<span class="fig">図 1・2</span></p><p class="sd">画面（または GitHub の Issue）で、分け方・対象・読み方を答え、「回答を確定して作業を始める」を押す。回答は、質問用リポジトリの Issue が正で、画面はそれを読み書きする。</p></div></li>
+        <li><span class="n">4</span><div><p class="st">作業を起動する<span class="fig">図 3</span></p><p class="sd">サービスが回答を確認し、tick の Job を、いますぐ 1 回起動する（定期の起動は無い）。</p></div></li>
+        <li><span class="n">5</span><div><p class="st">作業する<span class="fig">図 4・5</span></p><p class="sd">tick の Job が回答を反映し、Claude が重要箇所の選定・参考文献・マーカー付き PDF までを進める。問題が無ければ Issue を閉じる。同時に動かす Claude は 1 本だけ。要約・参考文献は、サマリー用リポジトリのサマリー Issue に載せ（「よむ」から開ける）、質問の Issue には、その URL をコメントする。</p></div></li>
+        <li><span class="n">6</span><div><p class="st">使用量を残す<span class="fig">図 4</span></p><p class="sd">Claude が 1 回終わるたびに、トークン・所要時間・実行場所を、作業フォルダと Cloud Logging に残す。完了した本のカードに合計が出る。</p></div></li>
+        <li><span class="n">7</span><div><p class="st">受け取る<span class="fig">図 1・2・4</span></p><p class="sd">画面の「成果物」から、PDF を 1 件ずつ、または本ごとの zip でダウンロードする。大きいものはチャンク転送で送る。</p></div></li>
+        <li><span class="n">8</span><div><p class="st">片づける<span class="fig">図 4</span></p><p class="sd">バケットが、7 日たったファイルを自動で削除する。</p></div></li>
+      </ol>
+      <div class="block" style="margin-top:14px">
+        <h2>GitHub のリポジトリは、用途で 2 つ</h2>
+        <ul>
+          <li>質問用（こたえる）: 分け方・対象・読み方の質問の Issue。サービスと Job の書き込み先。</li>
+          <li>サマリー用（よむ）: 要約・参考文献をまとめるサマリー Issue。指定が無ければ、質問用と同じリポジトリ。</li>
+          <li>どちらも private。トークン（gh-token）は、両方の Issues を読み書きできること。公開リポジトリには書かない。</li>
+        </ul>
+      </div>
+    </div>
+    <div>
+      <div class="block">
+        <h2>運用: デプロイ（GitHub Actions から）<span class="fig">図 A</span></h2>
+        <ul>
+          <li>main に変更が入ると、CI がテスト（ruff・pytest）→ <code>docker build</code> → Artifact Registry に push → サービスと 2 つの Job のイメージを入れ替える。PC からは行わない。</li>
+          <li>Google Cloud へは、鍵なし（Workload Identity）で入る。入れるのは、このリポジトリの main だけ。権限は、イメージの push と入れ替えだけ。</li>
+          <li>インフラを変えるときだけ、PC で <code>terraform apply</code>。Terraform は、イメージの変更を無視する設定。</li>
+          <li>動いている Job は、入れ替えても止まらない（次の実行から新しいイメージ）。</li>
+        </ul>
+      </div>
+      <div class="block">
+        <h2>入れる人</h2>
+        <ul>
+          <li>IAP の許可リストは 1 アカウントだけ。同意画面のテストユーザーも同じ 1 アカウント。</li>
+          <li>Cloud Run のサービスを直接呼べるのは、IAP のサービスエージェントだけ（一般公開なし）。</li>
+          <li>バケットは非公開で、公開を禁止する設定。</li>
+        </ul>
+      </div>
+      <div class="block">
+        <h2>制約と、それに合わせた作り</h2>
+        <ul>
+          <li>Cloud Run の HTTP/1 は、1 リクエスト 32 MiB まで → PDF は分割して送る。応答が大きいときはチャンク転送。</li>
+          <li>GCS のマウントは、権限や更新日時を変えられない → ファイルの移動は、中身だけをコピーして元を消す。</li>
+          <li>サーバーは、デプロイや 0 台からの再起動で入れ替わる → 画面の合言葉は、秘密の鍵から計算した固定の値。</li>
+          <li>コンテナに git の作業コピーが無い → 書き込み先のリポジトリを必ず指定し、無ければ止まる。Claude には git の書き込みをさせない。</li>
+        </ul>
+      </div>
+      <div class="block">
+        <h2>費用</h2>
+        <p>Claude はサブスクリプションの範囲で動き、追加の請求はない（利用枠は、ほかの場所での Claude の利用と分け合う）。Google Cloud は、無料枠が中心で、月に数十円から 100 円程度の見込み。<span class="note">どちらも未測定。実際の請求額は、請求のレポートで確かめる。</span></p>
+      </div>
+      <div class="block">
+        <h2>いまの状態</h2>
+        <p>定期の見張り（Cloud Scheduler）は無い。回答を確定すると、画面が作業の Job をいますぐ起動する。止まった作業は、画面の「再開」で続ける。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+</body>
+</html>

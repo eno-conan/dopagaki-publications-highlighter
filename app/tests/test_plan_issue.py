@@ -163,9 +163,99 @@ def test_book_chapters_come_from_toc_level(tmp_path, capsys):
     assert [a["name"] for a in read_plan(tmp_path)["articles"]] == ["1.1概要", "1.2詳細"]
 
 
-def test_book_without_toc_asks_for_ranges(tmp_path, capsys):
-    pdf = make_book(tmp_path / "本.pdf", toc=[])
-    assert plan_issue.main(["--pdf", str(pdf), "--unit", "book"]) == 1
+def make_untoc(path: Path, headings: dict[int, str], pages: int = 12) -> Path:
+    """目次なしのPDF。headings は {ページ: 先頭の1行}。同じ章の見出しは、続くページの上部にも出す（柱）。"""
+    doc = pymupdf.open()
+    font = pymupdf.Font("cjk")
+    current = ""
+    for n in range(1, pages + 1):
+        page = doc.new_page()
+        page.insert_font(fontname="cjk", fontbuffer=font.buffer)
+        current = headings.get(n, current)
+        text = (current + "\n" if current else "") + BODY
+        page.insert_textbox(pymupdf.Rect(30, 30, 560, 800), text, fontname="cjk", fontsize=9)
+    doc.save(path)
+    doc.close()
+    return path
+
+
+def test_no_toc_without_headings_becomes_one_article_named_after_the_file(tmp_path, capsys):
+    pdf = make_untoc(tmp_path / "ブログ記事.pdf", {})
+    assert plan_issue.main(["--pdf", str(pdf), "--unit", "book"]) == 0
+    [a] = read_plan(tmp_path)["articles"]
+    assert (a["id"], a["first"], a["last"], a["name"]) == ("p1-12", 1, 12, "ブログ記事")
+    assert "目次が無かった" in a["note"]
+
+
+def test_no_toc_finds_chapter_headings_in_the_text(tmp_path):
+    pdf = make_untoc(tmp_path / "本.pdf", {1: "第1章 はじめに", 5: "第2章 データモデル", 9: "Chapter 3 Design"})
+    assert plan_issue.main(["--pdf", str(pdf)]) == 0  # 雑誌（既定）でも同じ
+    articles = read_plan(tmp_path)["articles"]
+    assert [(a["id"], a["title"]) for a in articles] == [
+        ("p1-4", "第1章 はじめに"),
+        ("p5-8", "第2章 データモデル"),
+        ("p9-12", "Chapter 3 Design"),
+    ]  # 柱（各ページ上部の章名）は数えない
+    assert all("目次が無かった" in a["note"] for a in articles)
+
+
+def make_sized(path: Path, headings: dict[int, str], pages: int = 9) -> Path:
+    """目次なし・「章」の語なしのPDF。1ページ目に大きな表題、headings のページに小見出し、毎ページに柱と番号。"""
+    doc = pymupdf.open()
+    font = pymupdf.Font("cjk")
+    for n in range(1, pages + 1):
+        page = doc.new_page()
+        page.insert_font(fontname="cjk", fontbuffer=font.buffer)
+        page.insert_text((30, 20), "サンプル記事（柱）", fontname="cjk", fontsize=14)
+        page.insert_text((300, 830), str(n), fontname="cjk", fontsize=14)
+        y = 70
+        if n == 1:
+            page.insert_text((30, y), "記事の表題", fontname="cjk", fontsize=24)
+            y += 40
+        if n in headings:
+            page.insert_text((30, y), headings[n], fontname="cjk", fontsize=16)
+            y += 30
+        page.insert_textbox(pymupdf.Rect(30, y, 560, 800), BODY, fontname="cjk", fontsize=9)
+    doc.save(path)
+    doc.close()
+    return path
+
+
+def test_no_toc_splits_at_subheadings_without_chapter_words(tmp_path):
+    pdf = make_sized(tmp_path / "記事.pdf", {1: "背景と課題", 4: "設計の方針", 7: "まとめ"})
+    assert plan_issue.main(["--pdf", str(pdf)]) == 0
+    articles = read_plan(tmp_path)["articles"]
+    # 表題（1回だけ）・柱・ページ番号は見出しにしない
+    assert [(a["id"], a["title"]) for a in articles] == [
+        ("p1-3", "背景と課題"),
+        ("p4-6", "設計の方針"),
+        ("p7-9", "まとめ"),
+    ]
+    assert all("目次が無かった" in a["note"] for a in articles)
+
+
+def test_no_toc_with_only_one_subheading_stays_one_article(tmp_path):
+    pdf = make_sized(tmp_path / "記事.pdf", {3: "背景と課題"})
+    assert plan_issue.main(["--pdf", str(pdf)]) == 0
+    assert [a["id"] for a in read_plan(tmp_path)["articles"]] == ["p1-9"]
+
+
+def test_auto_merge_keeps_the_inferred_note(tmp_path):
+    pdf = make_sized(tmp_path / "記事.pdf", {1: "背景と課題", 4: "設計の方針", 7: "まとめ"})
+    assert plan_issue.main(["--pdf", str(pdf), "--unit", "book", "--auto-merge"]) == 0
+    [a] = read_plan(tmp_path)["articles"]  # 9ページなので、30ページ未満は1つにまとまる
+    assert a["merged"] and "目次が無かった" in a["note"]
+
+
+def test_one_heading_is_not_enough_to_split(tmp_path):
+    pdf = make_untoc(tmp_path / "本.pdf", {1: "第1章 はじめに"})
+    assert plan_issue.main(["--pdf", str(pdf)]) == 0
+    assert [a["id"] for a in read_plan(tmp_path)["articles"]] == ["p1-12"]
+
+
+def test_toc_present_but_empty_of_chapters_still_asks_for_ranges(tmp_path, capsys):
+    pdf = make_book(tmp_path / "本.pdf")  # 目次はあるが、階層3の章は無い
+    assert plan_issue.main(["--pdf", str(pdf), "--unit", "book", "--chapter-level", "3"]) == 1
     assert "--ranges" in capsys.readouterr().err
 
 
@@ -573,3 +663,47 @@ def test_dedupe_ids_for_bookmarks_on_the_same_page():
 def test_front_and_back_matter_words_cover_about_the_book_and_profile():
     for title in ("本書について", "参考Web情報", "著者プロフィール"):
         assert plan_issue.is_matter(plan_issue.Article("p1", title, "章", 1, 1, 500, "ok"))
+
+
+# Web ページ（output/url/<名前>/）の分け方: 10ページ以下は分けない。超えるときは、見出しで5ページ以上ごと（#187）
+def make_web(tmp_path: Path, pages: int, toc: list[list]) -> Path:
+    folder = tmp_path / "url" / "記事"
+    folder.mkdir(parents=True)
+    doc = pymupdf.open()
+    font = pymupdf.Font("cjk")
+    for _ in range(pages):
+        page = doc.new_page()
+        page.insert_font(fontname="cjk", fontbuffer=font.buffer)
+        page.insert_textbox(pymupdf.Rect(30, 30, 560, 800), BODY, fontname="cjk", fontsize=9)
+    doc.set_toc(toc)
+    doc.save(folder / "記事.pdf")
+    doc.close()
+    return folder / "記事.pdf"
+
+
+def web_ranges(pdf: Path) -> list[tuple[int, int, str]]:
+    assert plan_issue.main(["--pdf", str(pdf)]) == 0
+    return [(a["first"], a["last"], a["title"]) for a in read_plan(pdf.parent)["articles"]]
+
+
+def test_web_page_up_to_10_pages_is_not_split(tmp_path):
+    pdf = make_web(tmp_path, 10, [[1, "はじまり", 1], [1, "中ほど", 4], [1, "サイトの案内", 9]])
+    assert web_ranges(pdf) == [(1, 10, "記事")]
+
+
+def test_long_web_page_is_split_at_headings_every_5_pages_or_more(tmp_path):
+    toc = [[1, f"見出し{p}", p] for p in (1, 3, 4, 9, 11, 12, 20, 28)]
+    pdf = make_web(tmp_path, 30, toc)
+    # 3・4ページの見出しでは切らない。最後に残る3ページ（28-30）は、直前にまとめる
+    assert web_ranges(pdf) == [(1, 8, "見出し1"), (9, 19, "見出し9"), (20, 30, "見出し20")]
+
+
+def test_long_web_page_prefers_the_bigger_heading_as_the_break(tmp_path):
+    toc = [[1, "第一部", 1], [2, "小さい見出し", 6], [1, "第二部", 8]]
+    pdf = make_web(tmp_path, 14, toc)
+    assert web_ranges(pdf) == [(1, 7, "第一部"), (8, 14, "第二部")]
+
+
+def test_long_web_page_without_headings_stays_one_article(tmp_path):
+    pdf = make_web(tmp_path, 12, [])
+    assert web_ranges(pdf) == [(1, 12, "記事")]

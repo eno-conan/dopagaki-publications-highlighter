@@ -6,9 +6,9 @@ import ask_issue
 import pipeline
 import post_references
 import read_answers
-import repo_guard
 import start
 import watch
+from core import repo_guard
 
 
 def public(monkeypatch):
@@ -27,6 +27,52 @@ def test_private_and_unknown_are_allowed(monkeypatch):
     repo_guard.require_private()
     monkeypatch.setattr(repo_guard, "repo_info", lambda: ("me/x", "INTERNAL"))
     repo_guard.require_private()
+
+
+def test_explicit_repo_is_the_one_checked(monkeypatch):
+    """書き込み先を `repo` で明示したら、origin ではなく、そちらの公開状態で判断する（サマリー Issue の置き場所）。"""
+    asked = []
+
+    def info(repo=None):
+        asked.append(repo)
+        return (repo or "me/origin-private", "PUBLIC" if repo == "me/digest-public" else "PRIVATE")
+
+    monkeypatch.setattr(repo_guard, "repo_info", info)
+    with pytest.raises(repo_guard.PublicRepoError, match="me/digest-public"):
+        repo_guard.require_private(repo="me/digest-public")
+    assert asked == ["me/digest-public"]
+    repo_guard.require_private(repo="me/digest-private")  # 公開でなければ通る
+    assert asked == ["me/digest-public", "me/digest-private"]
+
+
+def test_without_repo_the_origin_is_checked(monkeypatch):
+    """`repo` が無いときは、repo_info を引数なしで呼ぶ（origin、リモートでは GH_REPO を見る）。"""
+    asked = []
+
+    def info(repo=None):
+        asked.append(repo)
+        return ("me/origin-public", "PUBLIC")
+
+    monkeypatch.setattr(repo_guard, "repo_info", info)
+    with pytest.raises(repo_guard.PublicRepoError, match="me/origin-public"):
+        repo_guard.require_private()
+    assert asked == [None]
+
+
+def test_private_and_internal_are_checked_not_skipped(monkeypatch):
+    """非公開は通すが、公開状態を実際に調べている（調べずに通すガードと区別する）。"""
+    asked = []
+    monkeypatch.setattr(repo_guard, "repo_info", lambda repo=None: asked.append(repo) or ("me/x", "INTERNAL"))
+    repo_guard.require_private()
+    assert asked == [None]
+
+
+def test_env_allow_skips_the_lookup(monkeypatch):
+    """許可の環境変数があれば、公開状態を調べない（gh を呼ばない）。"""
+    monkeypatch.setenv(repo_guard.ENV_ALLOW, "1")
+    monkeypatch.setattr(repo_guard, "repo_info", lambda repo=None: pytest.fail("調べてはいけない"))
+    repo_guard.require_private()
+    repo_guard.require_private(repo="me/anything")
 
 
 def test_allow_public_flag_sets_env_and_passes(monkeypatch):

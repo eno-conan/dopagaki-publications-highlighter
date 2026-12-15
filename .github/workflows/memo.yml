@@ -1,0 +1,48 @@
+name: メモ帳の URL 下見
+
+# ラベル memo の Issue に、URL を含むコメントが付いたら、Claude が下見して返信する（app/memo_triage.py）。
+# このファイルは公開リポジトリにも反映されるので、「持ち主」「非公開」の条件は外さない
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  triage:
+    if: >-
+      github.event.repository.private &&
+      !github.event.issue.pull_request &&
+      contains(github.event.issue.labels.*.name, 'memo') &&
+      github.event.comment.user.login == github.repository_owner &&
+      !startsWith(github.event.comment.body, '<!-- claude -->') &&
+      (contains(github.event.comment.body, 'http://') || contains(github.event.comment.body, 'https://'))
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: app/uv.lock
+      - run: npm install -g @anthropic-ai/claude-code
+      - name: 下見して返信する
+        working-directory: app
+        env:
+          # コメントの本文は、シェルに展開せず、環境変数で渡す
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: uv run --locked --no-dev python memo_triage.py
+      - name: 失敗したことを返信する
+        if: failure()
+        run: |
+          printf '<!-- claude -->\n下見に失敗しました。詳しくは、実行の記録を見てください: %s\n' \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            | gh issue comment "$ISSUE_NUMBER" --body-file -

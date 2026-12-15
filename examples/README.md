@@ -28,4 +28,4 @@ uv run python apply_highlights.py --pdf "../examples/sample-book/分割/第1章�
   --highlights ../examples/sample-book/highlights/p1-2.json --dry-run
 ```
 
-実際の書籍・雑誌では、元PDFを `inbox/` に置き、`output/<PDF名>/` で作業する。流れは [docs/flow.md](../docs/flow.md) と [docs/workflow.md](../docs/workflow.md)。
+実際の書籍・雑誌では、元PDFを `inbox/` に置き、`output/pdf/<PDF名>/` で作業する。流れは [docs/flow.md](../docs/flow.md) と [docs/workflow.md](../docs/workflow.md)。

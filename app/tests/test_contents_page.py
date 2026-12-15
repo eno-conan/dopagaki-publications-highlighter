@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pymupdf
 
-from contents_page import add_contents_page, article_parts, split_title
+from ingest.contents_page import add_contents_page, article_parts, split_title
 
 
 def make_pdf(path, pages: int):

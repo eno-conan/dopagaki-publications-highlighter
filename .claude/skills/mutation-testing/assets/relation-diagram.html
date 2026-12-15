@@ -1,0 +1,37 @@
+<!doctype html><meta charset="utf-8"><style>svg{display:block}
+body{margin:0;width:1600px;height:900px;background:#f6f8fb;font-family:"IPAPGothic","IPAGothic",sans-serif}
+text{fill:#1c2733}.t{font-size:30px;font-weight:bold}.s{font-size:23px;fill:#34414f}.l{font-size:24px;font-weight:bold;fill:#334}
+.me{fill:#e6efff;stroke:#2f6fdd}.ai{fill:#e3f6ec;stroke:#1f9d6b}.new{fill:#fff4d6;stroke:#e0a800}.bad{fill:#fde8e8;stroke:#d64545}
+rect.b{stroke-width:4;rx:18}.ar{stroke:#5b6b7b;stroke-width:5;fill:none;marker-end:url(#h)}.bg{fill:#f6f8fb}
+</style><body>
+<svg width="1600" height="900" viewBox="0 0 1600 900"><defs>
+<marker id="h" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0L10,5L0,10z" fill="#5b6b7b"/></marker></defs>
+<text x="40" y="52" font-size="40" font-weight="bold">何が何を見て、何が生まれたか（関係図）※雛形：文言と数字を差し替える</text>
+<g font-size="22"><rect x="40" y="70" width="22" height="22" fill="#e6efff" stroke="#2f6fdd" stroke-width="3"/><text x="70" y="90">あなた</text><rect x="160" y="70" width="22" height="22" fill="#e3f6ec" stroke="#1f9d6b" stroke-width="3"/><text x="190" y="90">もともとあるもの</text><rect x="380" y="70" width="22" height="22" fill="#fff4d6" stroke="#e0a800" stroke-width="3"/><text x="410" y="90">今回つくったもの</text><rect x="590" y="70" width="22" height="22" fill="#fde8e8" stroke="#d64545" stroke-width="3"/><text x="620" y="90">見つけた問題</text></g>
+
+<!-- 上段：あなた → 記事 -->
+<rect class="b me" x="40" y="130" width="300" height="120"/><text class="t" x="70" y="180">あなた</text><text class="s" x="70" y="218">質問・指示・許可</text>
+<rect class="b ai" x="520" y="130" width="300" height="120"/><text class="t" x="545" y="180">きっかけ（記事など）</text><text class="s" x="545" y="218">テストの期待値は正しい？</text>
+<path class="ar" d="M340 190 H515"/><text class="l" x="362" y="176">問いかける</text>
+<!-- スキル（右上）-->
+<rect class="b new" x="1000" y="130" width="300" height="120"/><text class="t" x="1025" y="180">スキル</text><text class="s" x="1025" y="218">やり方を残す（任意）</text>
+
+<!-- 中段：コード ← テスト ← 追加したテスト -->
+<rect class="b ai" x="40" y="360" width="300" height="130"/><text class="t" x="70" y="408">コード（重要部分）</text><text class="s" x="70" y="444">対象の機能名を</text><text class="s" x="70" y="474">書く</text>
+<rect class="b ai" x="520" y="360" width="300" height="130"/><text class="t" x="545" y="408">いまあるテスト</text><text class="s" x="545" y="444">N件 すべて通る</text><text class="s" x="545" y="474">（期待値が弱いものも）</text>
+<rect class="b new" x="1000" y="360" width="300" height="130"/><text class="t" x="1025" y="408">追加したテスト</text><text class="s" x="1025" y="444">N件（K か所）</text><text class="s" x="1025" y="474">仕様から期待値を決めた</text>
+<path class="ar" d="M670 250 V355"/><text class="l" x="690" y="312">この問いを当てはめる</text>
+<path class="ar" d="M515 425 H345"/><text class="l" x="372" y="410">守っている</text>
+<path class="ar" d="M995 425 H825"/><text class="l" x="845" y="410">仲間入り</text>
+<path class="ar" d="M1150 355 V255"/><text class="l" x="1170" y="312">やり方を記録</text>
+
+<!-- 下段：ミューテーションテスト → 穴 -->
+<rect class="b new" x="280" y="620" width="300" height="130"/><text class="t" x="305" y="668">ミューテーション</text><text class="t" x="305" y="702">テスト（実験）</text><text class="s" x="305" y="736">コードをわざと壊す</text>
+<rect class="b bad" x="1000" y="620" width="300" height="130"/><text class="t" x="1025" y="668">気づかず通った穴</text><text class="s" x="1025" y="704">M件のうち、本物は K 件</text><text class="s" x="1025" y="734">境界・分岐・返す値など</text>
+<path class="ar" d="M370 615 L205 495"/><text class="l" x="118" y="578">壊した版を作る</text>
+<path class="ar" d="M490 615 L615 495"/><text class="l" x="552" y="582">壊して動かす</text>
+<path class="ar" d="M585 685 H995"/><text class="l" x="650" y="672">壊したのに通った＝穴</text>
+<path class="ar" d="M1090 615 V495"/><text class="l" x="920" y="568">足して埋める</text>
+<path class="ar" d="M1210 495 V615"/><text class="l" x="1230" y="568">壊し直して再確認</text>
+<text x="40" y="852" font-size="24" font-weight="bold">（ここに、コミット・プッシュの状態など、人が次に決めること）</text>
+</svg>

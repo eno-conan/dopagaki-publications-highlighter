@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 import read_answers as ra
 from monitor import Monitor
 
@@ -18,7 +20,7 @@ class FakeProc:
 
 
 def make_plan(output: Path, name: str, approved: list[str]) -> Path:
-    plan = output / name / "articles.json"
+    plan = output / "pdf" / name / "articles.json"
     plan.parent.mkdir(parents=True)
     plan.write_text(
         json.dumps(
@@ -29,7 +31,7 @@ def make_plan(output: Path, name: str, approved: list[str]) -> Path:
     return plan
 
 
-def make_monitor(tmp_path, issues, status="ready", calls=None):
+def make_monitor(tmp_path, issues, status="ready", calls=None, **options):
     calls = calls if calls is not None else []
     return Monitor(
         interval=1,
@@ -40,6 +42,7 @@ def make_monitor(tmp_path, issues, status="ready", calls=None):
         launch_change=lambda path, n: calls.append(("change", path.parent.name, n)) or FakeProc(),
         fetch=lambda n: ("本文", "コメント"),
         output=tmp_path,
+        **options,
     ), calls
 
 
@@ -49,6 +52,29 @@ def test_ready_answers_are_applied_and_claude_is_started(tmp_path):
     assert mon.tick() == ["本"]
     assert calls == [("apply", "本", 20), ("launch", "本", 20)]  # 反映してから、Claude を起動する
     assert mon.last_check is not None and mon.info()["working"] == ["本"]
+
+
+def test_the_book_counts_as_working_while_it_is_being_applied_and_started(tmp_path):
+    """反映（Issue へのコメントで数秒）から起動までの間も「作業中」。「中断」と「再開」を出さない。"""
+    make_plan(tmp_path, "本", [])
+    mon, _ = make_monitor(tmp_path, {"本": 20})
+    seen = []
+    mon._apply = lambda *a: seen.append(mon.info()["working"])
+    mon._launch = lambda *a: seen.append(mon.info()["working"]) or FakeProc()
+    mon.tick()
+    assert seen == [["本"], ["本"]] and mon.info()["working"] == ["本"]
+
+
+def test_a_failed_apply_does_not_leave_the_book_working(tmp_path):
+    make_plan(tmp_path, "本", [])
+    mon, _ = make_monitor(tmp_path, {"本": 20})
+
+    def broken(*a):
+        raise OSError("コメントを投稿できません")
+
+    mon._apply = broken
+    mon.tick()
+    assert mon.info()["working"] == []
 
 
 def test_nothing_happens_until_the_answers_are_ready(tmp_path):
@@ -137,10 +163,35 @@ def test_change_request_is_handed_to_claude_once_per_content(tmp_path):
     assert mon.answer("本")["ok"] is True and len(calls) == 2
 
 
-def test_only_one_claude_runs_at_a_time(tmp_path):
+def test_locally_two_claudes_run_at_a_time_and_the_third_waits(tmp_path, monkeypatch):
+    monkeypatch.delenv("DOPAGAKI_PARALLEL", raising=False)
+    for name in ("本A", "本B", "本C"):
+        make_plan(tmp_path, name, [])
+    mon, calls = make_monitor(tmp_path, {"本A": 20, "本B": 21, "本C": 22}, remote=False)
+    assert mon.tick() == ["本A", "本B"]
+    assert mon.info()["queued"] == ["本C"] and ("apply", "本C", 22) not in calls
+
+
+@pytest.mark.parametrize(
+    ("value", "remote", "expected"),
+    [
+        ("", False, 2),
+        ("", True, 1),
+        ("3", False, 3),
+        ("1", False, 1),
+        ("0", False, 2),
+        ("abc", True, 1),
+    ],
+)
+def test_the_number_of_parallel_claudes(monkeypatch, value, remote, expected):
+    monkeypatch.setenv("DOPAGAKI_PARALLEL", value)
+    assert Monitor(remote=remote).max_running == expected
+
+
+def test_a_waiting_book_starts_when_a_slot_is_free(tmp_path):
     a = make_plan(tmp_path, "本A", [])
     make_plan(tmp_path, "本B", [])
-    mon, calls = make_monitor(tmp_path, {"本A": 20, "本B": 21})
+    mon, calls = make_monitor(tmp_path, {"本A": 20, "本B": 21}, max_running=1)
     assert mon.tick() == ["本A"]  # 先の1本だけ起動する。本B は順番待ち（反映もまだしない）
     assert calls == [("apply", "本A", 20), ("launch", "本A", 20)]
     assert mon.info()["queued"] == ["本B"]
@@ -154,7 +205,7 @@ def test_only_one_claude_runs_at_a_time(tmp_path):
 
 
 def test_same_issue_content_is_not_handed_again_after_restart(tmp_path):
-    """画面を閉じて起動し直しても、同じ内容の Issue を、もう一度 Claude に渡さない（返事待ちとして表示する）。"""
+    """画面を閉じて起動し直しても、同じ内容の Issue を、もう一度 Claude に渡さない（質問ありとして表示する）。"""
     make_plan(tmp_path, "本", [])
     mon, calls = make_monitor(tmp_path, {"本": 20}, "change")
     mon.tick()
@@ -185,22 +236,19 @@ def test_resume_of_an_applied_book_starts_claude_again_even_without_a_mark(tmp_p
     import monitor
 
     plan = make_plan(tmp_path, "本", ["p1-9"])
-    mon, calls = make_monitor(tmp_path, {"本": 20})
+    mon, calls = make_monitor(tmp_path, {"本": 20}, max_running=1)
     assert mon.resume(plan, 20)["ok"] and calls == [("launch", "本", 20)]  # 途中で止まった（印なし）ものも再開できる
-    try:
-        mon.resume(plan, 20)
-        raise AssertionError("二重に起動した")
-    except ValueError as e:
-        assert "すでに動いています" in str(e)
+    again = mon.resume(plan, 20)  # 古い表示から押しても、失敗にはせず、作業中だと伝える。二重には起動しない
+    assert again["ok"] and "作業中" in again["message"] and len(calls) == 1
     monitor.mark_stopped(plan.parent, "work")
     mon.running[plan].alive = False
     other = make_plan(tmp_path, "別", ["p1-9"])
-    mon.running[other] = FakeProc()  # ほかの本・号が動いている
+    mon.running[other] = FakeProc()  # ほかの資料が動いている
     try:
         mon.resume(plan, 20)
         raise AssertionError("同時に2本動いた")
     except ValueError as e:
-        assert "ほかの本・号" in str(e)
+        assert "ほかの資料" in str(e)
     assert monitor.stopped_stage(plan.parent) == "work"  # 断ったときは、印を残す
 
 
@@ -213,3 +261,50 @@ def test_resume_of_an_interrupted_change_review_hands_it_over_again(tmp_path):
     mon, calls = make_monitor(tmp_path, {"本": 20}, "change")
     mon.resume(plan, 20)
     assert not (plan.parent / monitor.STOP_MARK).exists() and calls == [("change", "本", 20)]
+
+
+def test_a_split_question_from_the_working_claude_waits_for_a_reply_then_is_reviewed(tmp_path):
+    """作業中の Claude が分け方を聞いたら、反映を取り消して「質問あり」にする。返事が付いたら、分け方の確認に渡す。"""
+    plan = make_plan(tmp_path, "本", ["p1-9"])
+    content = ["本文", "区切りを変えたい"]
+    ra.await_split(plan, 20, fetch=lambda n: tuple(content))
+    assert json.loads(plan.read_text(encoding="utf-8"))["split"]["approved"] == []
+    mon, calls = make_monitor(tmp_path, {"本": 20})  # チェックの上では「ready」でも
+    mon._fetch = lambda n: tuple(content)
+    assert mon.tick() == [] and calls == [] and mon.info()["waiting"] == ["本"]  # 同じ内容では、始めない
+    content[1] += "\n\nA でお願いします"
+    mon.tick()
+    assert calls == [("change", "本", 20)]  # 返事は、作業ではなく、分け方の確認に回る
+
+
+def test_the_split_question_mark_is_gone_once_the_answers_are_applied(tmp_path):
+    plan = make_plan(tmp_path, "本", ["p1-9"])
+    ra.await_split(plan, 20, fetch=lambda n: ("本文", ""))
+    ra.apply_answers(plan, json.loads(plan.read_text(encoding="utf-8")), ra.Result("ready", [], ["p1-9"], {}))
+    assert ra.split_question(plan.parent) is None
+
+
+def test_a_work_run_that_asked_about_the_split_shows_as_waiting_right_away(tmp_path):
+    plan = make_plan(tmp_path, "本", [])
+    mon, _ = make_monitor(tmp_path, {"本": 20})
+    mon.tick()
+    ra.await_split(plan, 20, fetch=lambda n: ("本文", "コメント"))
+    mon.running[plan].alive = False
+    assert mon.info()["waiting"] == ["本"]
+
+
+def test_the_screen_is_told_as_soon_as_claude_finishes(tmp_path, monkeypatch):
+    """仕上げ（pipeline.py）の知らせは Claude が動いている間に届くので、終わったときにも知らせる（1回だけ）。"""
+    import monitor
+
+    pings = []
+    monkeypatch.setattr(monitor.live, "ping", lambda: pings.append(True))
+    make_plan(tmp_path, "本", [])
+    mon, _ = make_monitor(tmp_path, {"本": 20})
+    mon.tick()
+    mon.info()
+    assert pings == []  # 動いている間は、知らせない
+    next(iter(mon.running.values())).alive = False
+    mon.info()
+    mon.info()
+    assert pings == [True]

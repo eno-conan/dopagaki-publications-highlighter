@@ -1,6 +1,6 @@
 """articles.json で「対象」にした記事を、まとめて仕上げる（重要箇所を適用 → マーカー付きPDF）。
 
-    uv run python build_issue.py --plan ../output/<PDF名>/articles.json
+    uv run python build_issue.py --plan ../output/pdf/<PDF名>/articles.json
 
 重要箇所のJSON（記事ごとの `highlights`）がある記事だけ、ハイライトを付ける。
 JSONが無い記事は「重要箇所が未選定」と表示して、何も作らない（本文を読んで選ぶ工程は別）。
@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from apply_highlights import apply_highlights, load_document
-from contents_page import add_contents_page
+from ingest.contents_page import add_contents_page
 from mark_pdf import write_annotated_copy
 from split_pdf import article_name, article_ranges, excerpt_path, extract_ranges, file_stem, markers_path
 

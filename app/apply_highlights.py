@@ -40,9 +40,9 @@ class Group(NamedTuple):
 
 
 GROUPS: dict[str, Group] = {
-    "know": Group("知る", (0.55, 0.82, 1.0), "用語の意味と、それを裏づける数値・事実"),  # 青
+    "know": Group("用語・根拠", (0.55, 0.82, 1.0), "用語と、主張を裏づける数値"),  # 青
     "do": Group("方針・実践", (0.6, 0.9, 0.5), "設計の方針・主張と、具体的にやること"),  # 緑
-    "warn": Group("注意", (1.0, 0.5, 0.5), "やってはいけないこと、成り立たない条件、手法の限界"),  # 赤
+    "warn": Group("注意・限界", (1.0, 0.5, 0.5), "非推奨・注意事項、手法の限界"),  # 赤
 }
 
 
@@ -55,16 +55,25 @@ class Category(NamedTuple):
 
 
 CATEGORIES: dict[str, Category] = {
-    "definition": Category("定義", "know", "用語の意味（専門用語、略語 など）"),
+    "definition": Category("定義", "know", "用語（専門用語、略語 など）。単語だけを引く"),
     "evidence": Category("根拠・数値", "know", "研究・計測の数値。主張を裏づける事実"),
     "principle": Category("原則・主張", "do", "結論・設計方針。特集の主張を理解するのに欠かせない文"),
     "practice": Category("実践", "do", "具体的にやること。導入・運用の手順や方針"),
-    "warning": Category("注意・限界", "warn", "やってはいけないこと、成り立たない条件、手法の限界"),
+    "warning": Category("注意・限界", "warn", "非推奨・注意事項、手法の限界"),
 }
 
 
 def color_of(category: str) -> tuple[float, float, float]:
     return GROUPS[CATEGORIES[category].group].color
+
+
+# 青の `definition` は用語だけを引く（緑の文と見分けるため）。これを超えたら注意を出す（止めはしない）
+DEFINITION_MAX_CHARS = 25
+
+
+def long_definitions(highlights: list[Highlight]) -> list[Highlight]:
+    """用語だけでなく文を引いてしまっている definition を返す。"""
+    return [h for h in highlights if h.category == "definition" and len(normalize(h.text)) > DEFINITION_MAX_CHARS]
 
 
 # 照合状況。参考リンクで裏づけを確認できた箇所にだけ印を付ける（印がない＝本誌の記述に基づく選定）
@@ -317,6 +326,12 @@ def main(argv: list[str] | None = None) -> int:
     failed = len(results) - applied
     summary = " / ".join(f"{GROUPS[g].label} {n}" for g, n in counts.items())
     print(f"ハイライト {applied}/{len(results)}件（{summary}）、未適用 {failed}件")
+    for h in long_definitions(highlights):
+        print(
+            f"  注意 p.{h.page} [定義] が{DEFINITION_MAX_CHARS}字を超えています。"
+            f"用語だけを引いてください: {h.text[:30]}…",
+            file=sys.stderr,
+        )
     if not args.dry_run:
         print(f"出力: {out}")
     return 0

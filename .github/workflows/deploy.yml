@@ -1,0 +1,103 @@
+name: Deploy
+
+# main に入ったら、テスト → イメージの build → Cloud Run（サービスと Job）の入れ替え、までを行う。
+# Google Cloud へは、鍵を使わずに入る（Workload Identity Federation。infra/ci.tf）。
+# リポジトリ変数 GCP_PROJECT_ID が無いとき（Google Cloud を使わない人）は、何もしない。
+on:
+  push:
+    branches: [main]
+    # イメージに入るものが変わったときだけ（Dockerfile が COPY するもの）
+    paths:
+      - app/**
+      - docs/**
+      - Dockerfile
+      - .dockerignore
+      - AGENTS.md
+      - CLAUDE.md
+      - CONTRIBUTING.md
+      - README.md
+      - .github/workflows/deploy.yml
+  workflow_dispatch:
+
+# 同時に 2 つ走らせない。走っているデプロイは、途中で止めない
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: vars.GCP_PROJECT_ID != ''
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      id-token: write # Workload Identity Federation で、Google Cloud に入るため
+    env:
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION || 'asia-northeast1' }}
+      IMAGE: ${{ vars.GCP_REGION || 'asia-northeast1' }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/dopagaki/app
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          token_format: access_token
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGION }}-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false # Cloud Run が読める、単純なイメージだけにする
+
+      # サービスと Job を、同じイメージに入れ替える。動いている Job は止まらない（次の実行から新しい版）
+      - name: サービスと Job のイメージを入れ替える
+        run: |
+          gcloud run services update dopagaki --image "$IMAGE:$GITHUB_SHA" --region "$REGION" --project "$PROJECT" --quiet
+          gcloud run jobs update dopagaki-tick --image "$IMAGE:$GITHUB_SHA" --region "$REGION" --project "$PROJECT" --quiet
+          gcloud run jobs update dopagaki-import --image "$IMAGE:$GITHUB_SHA" --region "$REGION" --project "$PROJECT" --quiet
+
+      # 入れ替えたあとの確認。コマンドが成功しても、新しい版が動ける状態になっていないことがあるため
+      - name: 入れ替わったことを確かめる
+        run: |
+          set -euo pipefail
+          want="$IMAGE:$GITHUB_SHA"
+          fail=0
+
+          svc=$(gcloud run services describe dopagaki --region "$REGION" --project "$PROJECT" --format=json)
+          got=$(jq -r '.spec.template.spec.containers[0].image' <<<"$svc")
+          ready=$(jq -r '.status.conditions[] | select(.type=="Ready") | .status' <<<"$svc")
+          latest_ready=$(jq -r '.status.latestReadyRevisionName' <<<"$svc")
+          latest_created=$(jq -r '.status.latestCreatedRevisionName' <<<"$svc")
+          [ "$got" = "$want" ] || { echo "::error::サービスのイメージが違う: $got"; fail=1; }
+          [ "$ready" = "True" ] || { echo "::error::サービスが Ready ではない: $ready"; fail=1; }
+          [ "$latest_ready" = "$latest_created" ] || { echo "::error::最新のリビジョンが、まだ動ける状態ではない: $latest_created"; fail=1; }
+
+          for job in dopagaki-tick dopagaki-import; do
+            got=$(gcloud run jobs describe "$job" --region "$REGION" --project "$PROJECT" --format=json | jq -r '.spec.template.spec.template.spec.containers[0].image')
+            [ "$got" = "$want" ] || { echo "::error::Job $job のイメージが違う: $got"; fail=1; }
+          done
+
+          [ "$fail" = 0 ] || exit 1
+          echo "サービスと Job 2 つが、$GITHUB_SHA のイメージに入れ替わり、サービスは Ready"

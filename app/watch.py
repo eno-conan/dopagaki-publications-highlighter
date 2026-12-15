@@ -1,11 +1,11 @@
 # ruff: noqa: E501  （docstring と、Claude に渡す日本語のプロンプトは、行が長くなる）
 """取り込み確認の Issue を見張り、「作業開始OK」が付いたら、反映して、Claude を起動して続きを進める。
 
-    uv run python watch.py --plan ../output/<書名>/articles.json --issue 20 --issue-refs 20
+    uv run python watch.py --plan ../output/pdf/<書名>/articles.json --issue 20 --issue-refs 20
 
 1. `read_answers.py --apply --wait` で、回答が揃い、「作業開始OK」が付くまで待つ（揃ったら articles.json と reading.json に写す。Issue はまだ閉じない）
 2. 続きを、ヘッドレスの Claude（`claude -p`）に任せる: 重要箇所の選定 → 参考文献の候補 → `pipeline.py`
-   - 許可は、必要な操作だけに絞る（本文を読む・編集・Python の実行・gh の Issue 操作・git のコミット／プッシュ・Web検索）
+   - 許可は、必要な操作だけに絞る（本文を読む・編集・Python の実行・gh の Issue 操作・Web検索）。コミットもプッシュもしない
    - 経過は `<作業フォルダ>/claude-run.log` に残る（コミットしない）
 
 PC が起動していて、この見張りが動いている間だけ働く（ローカル限定）。セッションを開いている必要はない。
@@ -20,7 +20,14 @@ import sys
 from pathlib import Path
 
 import read_answers
-import repo_guard
+from core import repo_guard
+
+# 手順5。無人の作業は、コミットもプッシュもしない。リモート（コンテナ）には git の作業コピーが無いので、実績の表も作り直さない
+STEP5_LOCAL = (
+    "5. `uv run --directory app python -m pytest` と `uv run --directory app python -m ruff check .` を通す。"
+    "コミットとプッシュはしない（実績の表は pipeline.py が作り直す）"
+)
+STEP5_REMOTE = "5. （この環境には git の作業コピーが無い。docs/records.md の更新と、コミット・プッシュはしない）"
 
 # 無人で起動した Claude に許す操作（必要な分だけ）
 ALLOWED_TOOLS = (
@@ -40,9 +47,6 @@ ALLOWED_TOOLS = (
     "Bash(git log*)",
     "Bash(git show*)",
     "Bash(git ls-tree*)",
-    "Bash(git add *)",
-    "Bash(git commit *)",
-    "Bash(git push*)",
 )
 
 PROMPT_HEAD = """\
@@ -51,19 +55,36 @@ AGENTS.md と docs/workflow.md に従って、続きを進めてください。
 
 """
 
+# 反映したあとで、人の補足が分け方の変更を求めていると分かったとき（「分け方を変えたい」のチェックが無くても起きる）
+SPLIT_RULE = """\
+始める前に、`gh issue view {issue} --comments` で人の補足を読む。補足が章の合体・分割・ページ範囲の変更を求めていて、
+いまの `articles.json` の分け方と違うときは、作業を進めず、次の順で行って終える（重要箇所の選定は始めない）。
+a. どう読み取ったかと、確認したいことを、番号や記号で答えられる形で Issue にコメントする
+b. `uv run --directory app python read_answers.py --plan ../{plan_rel} --issue {issue} --await-split` を実行する
+   （回答の反映が取り消され、画面が「質問あり」になって、返事を送る欄が出る）
+ただし、分け方を聞いたコメントより後に「反映しました」のコメントがあるときは、返事を受けて決まった分け方なので、聞き直さずに進める。
+
+"""
+
 STEPS = """\
 1. `{book_rel}` の対象の記事（`articles.json` の `target` が true）の本文を読み、`reading.json` の答えに沿って、重要箇所を `highlights/<ID>.json` に選ぶ
    （docs/highlight-criteria.md を読む。`apply_highlights.py --dry-run` で一致を確認する）
 2. 記事ごとに参考文献・関連リンクの候補を `references/<ID>.json` に書く（有益な順。docs/workflow.md の「参考文献を集める」）
+   `reading.json` の `summary` があれば、対象の記事ごとに日本語の要約 `summaries/<ID>.json` も書く（docs/workflow.md の「日本語の要約を付ける」。「読みやすい形」に従う: `gist` に冒頭に出す結論（「要は」とは書かない）、段落は短く、要点は3〜5個で形をそろえる）
+   仕上がり（`reading.json` の `output`）が `issue` か `both` のときは、資料のキーワード2〜3個と「これだけは」1〜3個を、`keywords.json` に書く（docs/workflow.md の「日本語の要約を付ける」）
 3. `uv run --directory app python pipeline.py --plan ../{plan_rel} --issue {issue_refs} --close` を実行する（問題が無ければ、Issue が閉じる。マーカーの未適用や投稿の失敗があれば閉じない）
+   `reading.json` の `output` が `issue`（サマリーIssueのみ）のときは、PDF を作らない（`pipeline.py` が省く）。要約・参考文献は、別のサマリー Issue に載る
 4. 未適用のマーカーや、載せられなかったリンクがあれば直す
-5. docs/records.md の実績の表に行を足し、`uv run --directory app python -m pytest` と `uv run --directory app python -m ruff check .` を通して、コミット・プッシュする
+{step5}
 6. 最後に、仕上がりと「人が見ること」を、日本語で短く報告する
 
 作業中に作る一時ファイル（本文の抜き出しや使い捨てのスクリプトなど）は、`work-gai/{book_name}/` に作る（.gitignore 済み。ほかの場所に作らない。手順3で Issue が閉じると、このフォルダは自動で消える）。
 {comment_rule}
 {bash_rule}
 人の判断（分け方の承認・対象・読み方）は変えないこと。
+ツールの本体（`app/`・`docs/` など、リポジトリのファイル）は書き換えないこと（画面のサーバーが立て直され、この作業ごと止まることがある）。
+人の補足が、ツールを変えないと叶えられない求め（コメントの分け方・出し方など）なら、叶えずに今のツールのまま進め、
+最後の報告と Issue のコメントで、できなかったことと、そのためにツールの変更が要ることを伝える。
 """
 
 # Claude のコメントを、人のコメントと見分けるための印（画面の「やりとり」と、人の補足の読み取りで使う）
@@ -80,11 +101,11 @@ BASH_RULE = (
     "`uv run --directory app python ../work-gai/<本・号の名前>/<スクリプト>.py` で動かす）。ファイルの中身は Read で読む（cat・head は使わない）。"
 )
 
-PROMPT = PROMPT_HEAD + STEPS
+PROMPT = PROMPT_HEAD + SPLIT_RULE + STEPS
 
 CHANGE_PROMPT = (
     """\
-取り込み確認の Issue #{issue}（`{plan_rel}`）で、人が「分け方を変えたい」にチェックを付けました。AGENTS.md と docs/workflow.md を読んでから、意図をくみ取ってください。
+取り込み確認の Issue #{issue}（`{plan_rel}`）で、人が「分け方を変えたい」にチェックを付けたか、作業中の Claude が聞いた分け方の質問に返事が付きました。AGENTS.md と docs/workflow.md を読んでから、意図をくみ取ってください。
 
 `gh issue view {issue} --comments` で、Issue の本文（チェックの状態）と、人のコメントをすべて読む。「分け方を変えたい」のチェックだけで決めず、
 次の3つをあわせて判断する: (1)「1. 分け方と対象」でチェックした記事、(2) ほかの項目（目的・色・作業開始OK）の状態、(3) コメントの内容。
@@ -112,6 +133,10 @@ C. 章の合体・分割・ページ範囲を、はっきり変えたい
 )
 
 
+def step5() -> str:
+    return STEP5_REMOTE if repo_guard.is_remote() else STEP5_LOCAL
+
+
 def build_change_prompt(plan: Path, issue: int, issue_refs: int, root: Path) -> str:
     plan_rel = plan.resolve().relative_to(root).as_posix()
     return CHANGE_PROMPT.format(
@@ -122,6 +147,7 @@ def build_change_prompt(plan: Path, issue: int, issue_refs: int, root: Path) -> 
         comment_rule=COMMENT_RULE,
         book_name=Path(plan_rel).parent.name,
         bash_rule=BASH_RULE,
+        step5=step5(),
     )
 
 
@@ -135,6 +161,7 @@ def build_prompt(plan: Path, issue: int, issue_refs: int, root: Path) -> str:
         comment_rule=COMMENT_RULE,
         book_name=Path(plan_rel).parent.name,
         bash_rule=BASH_RULE,
+        step5=step5(),
     )
 
 

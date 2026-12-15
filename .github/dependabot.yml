@@ -1,0 +1,51 @@
+# 依存関係の更新を、Dependabot が PR にする。
+#
+# 4種類（Python の uv・GitHub Actions・Docker・Terraform）を1つのグループにまとめて、
+# 毎週 木曜 7:00（日本時間）に、更新を1本の PR にする（multi-ecosystem-groups）。
+# 更新が無い週は、PR は作られない。PR を開くと、CI（.github/workflows/ci.yml）が走る。
+# main に入ると、Dockerfile・app/ の変更はデプロイ（deploy.yml）が拾う。Terraform は PC から apply する（infra/）。
+#
+# 確認: GitHub の Insights → Dependency graph → Dependabot で、この設定の読み込み結果と、実行の記録が見られる。
+version: 2
+
+multi-ecosystem-groups:
+  weekly:
+    schedule:
+      interval: "weekly"
+      day: "thursday"
+      time: "07:00"
+      timezone: "Asia/Tokyo"
+
+updates:
+  # app/pyproject.toml と app/uv.lock
+  - package-ecosystem: "uv"
+    directory: "/app"
+    patterns: ["*"]
+    multi-ecosystem-group: "weekly"
+
+  # .github/workflows/ の uses:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    patterns: ["*"]
+    multi-ecosystem-group: "weekly"
+
+  # ルートの Dockerfile（ベースイメージ・uv のイメージ）
+  - package-ecosystem: "docker"
+    directory: "/"
+    patterns: ["*"]
+    multi-ecosystem-group: "weekly"
+    # Python のベースイメージは、メジャー・マイナーを上げない（3.15 に上がって、onnxruntime の wheel が無く、デプロイが失敗した）
+    ignore:
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  # infra/（Cloud Run・IAP など）と infra/bootstrap/（state のバケット）は、別々に管理している
+  - package-ecosystem: "terraform"
+    directory: "/infra"
+    patterns: ["*"]
+    multi-ecosystem-group: "weekly"
+
+  - package-ecosystem: "terraform"
+    directory: "/infra/bootstrap"
+    patterns: ["*"]
+    multi-ecosystem-group: "weekly"

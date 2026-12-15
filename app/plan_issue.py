@@ -1,12 +1,14 @@
 """新しい号・書籍を取り込む最初の工程。しおりから記事（書籍は章）を一覧にして、マーカー対象にするかを判断して記録する。
 
-    uv run python plan_issue.py --pdf ../output/<PDF名>/<号のPDF>.pdf                      # 一覧を作る（articles.json）
-    uv run python plan_issue.py --pdf ../output/<PDF名>/<号のPDF>.pdf --include p100-105  # 対象にする
-    uv run python plan_issue.py --pdf ../output/<PDF名>/<号のPDF>.pdf --exclude p150-155  # 対象外にする
+    uv run python plan_issue.py --pdf ../output/pdf/<PDF名>/<号のPDF>.pdf  # 一覧を作る（articles.json）
+    uv run python plan_issue.py --pdf ../output/pdf/<PDF名>/<号のPDF>.pdf --include p100-105  # 対象にする
+    uv run python plan_issue.py --pdf ../output/pdf/<PDF名>/<号のPDF>.pdf --exclude p150-155 # 対象外
+
+Web ページ（output/url/<名前>/）は、10ページ以下なら1記事。超えるときは、見出しで5ページ以上ごとに分ける。
 
 書籍（章単位。30ページ未満の章は、隣の章とまとめる）:
 
-    uv run python plan_issue.py --pdf ../output/<書名>/<書名>.pdf --unit book             # しおりの階層1を章にする
+    uv run python plan_issue.py --pdf ../output/pdf/<書名>/<書名>.pdf --unit book  # しおりの階層1を章にする
     uv run python plan_issue.py --pdf ... --unit book --chapter-level 2            # 階層2を章にする
     uv run python plan_issue.py --pdf ... --ranges 10-35:第1章データ 36-60:第2章   # しおりがないとき、手で範囲を指定
     uv run python plan_issue.py --pdf ... --merge p10-35 p36-60                    # 隣接する章・記事を合体（雑誌も可）
@@ -31,6 +33,8 @@ from pathlib import Path
 
 import pymupdf
 
+import figure_index
+from core import layout
 from mark_pdf import open_pdf
 
 PLAN_NAME = "articles.json"
@@ -57,6 +61,11 @@ class Article:
 
     ranges: list[list[int]] = field(default_factory=list)  # 離れた記事を合体したときの、元のページ範囲の並び
     parts: list[dict] = field(default_factory=list)  # 合体した元の記事（id・title・first・last）。目次ページに使う
+    figures: dict = field(
+        default_factory=dict
+    )  # 図・表・コード例の数（figure / table / code）。数えていなければ空。題は figures.json
+    figures_estimated: list[str] = field(default_factory=list)  # 数が推定（見出しではなく言及）の種類
+    images: int | None = None  # 埋め込まれた画像の数（小さい飾りは除く）。数えていなければ None
 
     @property
     def pages(self) -> int:
@@ -178,16 +187,161 @@ def dedupe_ids(articles: list[Article]) -> list[Article]:
     return articles
 
 
-def build_articles(doc: pymupdf.Document, unit: str = "magazine", chapter_level: int = 1) -> list[Article]:
-    """しおりから記事を作る。unit="magazine" は特集・連載、unit="book" は chapter_level の階層の章。"""
+HEADING_LINES = 6  # ページの先頭から、章の見出しを探す行数
+HEADING_RE = re.compile(
+    r"^\s*((?:第\s*[0-9０-９一二三四五六七八九十百]+\s*章)|(?:chapter\s+\d+)|(?:part\s+\d+))(.*)$", re.IGNORECASE
+)
+INFERRED_NOTE = "目次が無かったため、本文から推定した分け方"  # ask_issue.INFERRED_MARK と合わせる
+
+
+def infer_chapters(doc: pymupdf.Document) -> list[tuple[str, int]]:
+    """目次が無いPDFの本文から、「第N章」「Chapter N」の見出しを探して (タイトル, 開始ページ) にする。
+
+    ページ上部の見出しだけを見る。同じ章の見出しが続くページ（ページ上部の章名）は、最初のページだけ数える。
+    """
+    found: list[tuple[str, int]] = []
+    seen: set[str] = set()
+    for n in range(1, doc.page_count + 1):
+        lines = [ln.strip() for ln in doc[n - 1].get_text("text").splitlines() if ln.strip()]
+        for line in lines[:HEADING_LINES]:
+            m = HEADING_RE.match(line)
+            if not m:
+                continue
+            key = re.sub(r"\s+", "", m[1]).lower()
+            if key not in seen:
+                seen.add(key)
+                found.append((re.sub(r"\s+", " ", line)[:60], n))
+            break
+    return found
+
+
+HEADING_SIZE_RATIO = 1.2  # 本文の字の大きさのこれ以上なら、見出しの候補
+HEADING_MAX_CHARS = 60  # 見出しの長さの上限（これを超える行は文章とみなす）
+
+
+def infer_headings_by_size(doc: pymupdf.Document) -> list[tuple[str, int]]:
+    """「第N章」の形でない小見出しを、字の大きさから探して (タイトル, 開始ページ) にする。
+
+    本文でいちばん多い字の大きさより大きく、短い行を見出しの候補にする。ページ上部に毎ページ出る柱や、
+    ページ番号は除く。候補の大きさを大きい順に見て、2回以上出る最初の大きさ（表題は1回しか出ないので飛ばす）を
+    章の単位にする。1ページに複数あるときは、最初の1つだけ数える。
+    """
+    sizes: dict[float, int] = {}
+    lines: list[tuple[float, str, int]] = []  # (大きさ, 行の文字, ページ)
+    for n in range(1, doc.page_count + 1):
+        for block in doc[n - 1].get_text("dict")["blocks"]:
+            for line in block.get("lines", []):
+                spans = [sp for sp in line["spans"] if sp["text"].strip()]
+                text = re.sub(r"\s+", " ", "".join(sp["text"] for sp in spans)).strip()
+                if not text:
+                    continue
+                size = round(max(sp["size"] for sp in spans), 1)
+                sizes[size] = sizes.get(size, 0) + len(text)
+                lines.append((size, text, n))
+    if not sizes:
+        return []
+    body = max(sizes, key=lambda k: sizes[k])
+    pages_of: dict[str, set[int]] = {}
+    for _, text, n in lines:
+        pages_of.setdefault(text, set()).add(n)
+    candidates = [
+        (size, text, n)
+        for size, text, n in lines
+        if size >= body * HEADING_SIZE_RATIO
+        and len(text) <= HEADING_MAX_CHARS
+        and not text.isdigit()
+        and len(pages_of[text]) < 3  # 毎ページ出る柱は除く
+    ]
+    by_size: dict[float, list[tuple[str, int]]] = {}
+    for size, text, n in candidates:
+        by_size.setdefault(size, []).append((text, n))
+    for size in sorted(by_size, reverse=True):
+        firsts: dict[int, str] = {}
+        for text, n in by_size[size]:
+            firsts.setdefault(n, text)  # 1ページに複数あれば、最初の1つ
+        if len(firsts) >= 2:
+            return [(t, n) for n, t in sorted(firsts.items())]
+    return []
+
+
+def inferred_articles(doc: pymupdf.Document, title: str) -> list[Article]:
+    """目次が無いときの案。「第N章」などの見出し、無ければ字の大きい小見出しが2つ以上見つかれば、その単位に分ける。
+    どちらも見つからなければ、全体を1記事にする。"""
+    chapters = infer_chapters(doc)
+    if len(chapters) < 2:
+        chapters = infer_headings_by_size(doc)
+    if len(chapters) >= 2:
+        articles = []
+        for i, (t, first) in enumerate(chapters):
+            last = chapters[i + 1][1] - 1 if i + 1 < len(chapters) else doc.page_count
+            articles.append(make_article(doc, t, "章", first, max(first, last), chapter_name(t)))
+    else:
+        articles = [make_article(doc, title, "章", 1, doc.page_count, chapter_name(title))]
+    for a in articles:
+        a.note = INFERRED_NOTE
+    return dedupe_ids(articles)
+
+
+WEB_WHOLE_PAGES = 10  # Web ページは、これ以下なら分けない（人の指示。#187）
+WEB_MIN_PAGES = 5  # 超えるときは、見出しで区切る。1つの区切りは、これ以上
+NAME_MAX_CHARS = 40  # 見出しの英文が、そのままファイル名になって長くなりすぎないように
+
+
+def web_headings(doc: pymupdf.Document) -> list[tuple[int, int, str]]:
+    """区切りの候補 (ページ, 階層, 見出し)。しおり（Web ページを PDF にすると付く）、無ければ本文から推定する。"""
+    toc = doc.get_toc()
+    if toc:
+        return sorted((page, level, title.strip()) for level, title, page, *_ in toc if page >= 1)
+    found = infer_chapters(doc)
+    if len(found) < 2:
+        found = infer_headings_by_size(doc)
+    return [(page, 1, title) for title, page in found]
+
+
+def web_articles(doc: pymupdf.Document, title: str) -> list[Article]:
+    """Web ページの分け方。10ページ以下は1記事。超えるときは、5ページ以上ごとに、区切りのいい見出しで切る。
+
+    切る場所は、5ページ目から5ページの間にある、いちばん上の階層の見出し（無ければ、その先の最初の見出し）。
+    残りが5ページ未満になる場所では切らない（直前の区切りに含める）。
+    """
+    heads = web_headings(doc) if doc.page_count > WEB_WHOLE_PAGES else []
+    starts = [1]
+    while True:
+        low = starts[-1] + WEB_MIN_PAGES
+        rest = [h for h in heads if low <= h[0] <= doc.page_count - WEB_MIN_PAGES + 1]
+        if not rest:
+            break
+        near = [h for h in rest if h[0] < low + WEB_MIN_PAGES] or rest[:1]
+        starts.append(min(near, key=lambda h: (h[1], h[0]))[0])
+    articles = []
+    for i, first in enumerate(starts):
+        last = starts[i + 1] - 1 if i + 1 < len(starts) else doc.page_count
+        here = sorted((level, t) for page, level, t in heads if page == first)
+        head = here[0][1] if here and len(starts) > 1 else title
+        article = make_article(doc, head, "章", first, last, chapter_name(head)[:NAME_MAX_CHARS])
+        if len(starts) > 1 and not doc.get_toc():
+            article.note = INFERRED_NOTE
+        articles.append(article)
+    return dedupe_ids(articles)
+
+
+def build_articles(
+    doc: pymupdf.Document, unit: str = "magazine", chapter_level: int = 1, title: str = ""
+) -> list[Article]:
+    """しおりから記事を作る。unit="magazine" は特集・連載、unit="book" は chapter_level の階層の章。
+
+    目次（しおり）がまったく無いときは、本文から推定する（inferred_articles）。
+    """
     toc = doc.get_toc()
     starts = sorted(
         chapter_articles(toc, chapter_level) if unit == "book" else toc_articles(toc),
         key=lambda a: a[2],
     )
+    if not starts and not toc:
+        return inferred_articles(doc, title or "全文")
     if not starts:
         raise ValueError(
-            "しおりから記事を取り出せませんでした"
+            "目次から記事を取り出せませんでした"
             + ("（--chapter-level を変えるか、--ranges でページ範囲を指定してください）" if unit == "book" else "")
         )
     articles = []
@@ -265,6 +419,8 @@ def merge_articles(
         p for a in parts for p in (a.parts or [{"id": a.id, "title": a.title, "first": a.first, "last": a.last}])
     ]
     merged.note = "合体: " + "+".join(a.title for a in parts)
+    if any(INFERRED_NOTE in x.note for x in parts):  # 目次が無く推定した案であることは、合体しても残す
+        merged.note += f"（{INFERRED_NOTE}）"
     if gapped:
         merged.note += "（離れた記事を、間を含めずに1つにしたもの）"
     used = set(positions)
@@ -408,6 +564,12 @@ def article_dict(a: Article) -> dict:
         del d["ranges"]
     if not d["parts"]:  # 合体した記事だけ持つ
         del d["parts"]
+    if not d["figures"]:  # 数えた記事だけ持つ（読めない記事は数えない）
+        del d["figures"]
+    if not d["figures_estimated"]:
+        del d["figures_estimated"]
+    if d["images"] is None:
+        del d["images"]
     return d
 
 
@@ -498,6 +660,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help=f"book のとき、{MIN_PAGES}ページ未満の単位を、隣の章とまとめる（索引・付録などは足さない）",
     )
+    p.add_argument(
+        "--rescan-figures",
+        action="store_true",
+        help=f"図・表・コード例を数え直す（既定は、ページ範囲が同じ記事は前回の {figure_index.FIGURES_NAME} を使う）",
+    )
     p.add_argument("--rebuild", action="store_true", help="book の一覧を、しおりから作り直す（合体・範囲指定は消える）")
     args = p.parse_args(argv)
     try:
@@ -515,8 +682,10 @@ def main(argv: list[str] | None = None) -> int:
                 articles = parse_ranges(doc, args.ranges)
             elif keep and old and not args.rebuild:
                 articles = [Article.from_dict(d) for d in old]  # 合体・範囲指定を保つ
+            elif unit != "book" and layout.book_kind(args.pdf.resolve().parent) == "url":
+                articles = web_articles(doc, args.pdf.stem)
             else:
-                articles = build_articles(doc, unit, args.chapter_level)
+                articles = build_articles(doc, unit, args.chapter_level, args.pdf.stem)
             articles = merge_decisions(articles, old)
             if args.merge:
                 articles = merge_articles(doc, articles, args.merge)
@@ -525,6 +694,10 @@ def main(argv: list[str] | None = None) -> int:
             if args.auto_merge:
                 for ids in plan_auto_merge(articles):
                     articles = merge_articles(doc, articles, ids, short_name(articles, ids))
+            figures_path = out.with_name(figure_index.FIGURES_NAME)
+            figures = figure_index.build_index(
+                doc, articles, figure_index.load_index(figures_path), rescan=args.rescan_figures
+            )
         finally:
             doc.close()
         decide(articles, args.include, args.exclude)
@@ -532,6 +705,7 @@ def main(argv: list[str] | None = None) -> int:
         if old_split is not None or args.unit or unit != "magazine" or any(a.merged for a in articles):
             split = {"approved": [], **(old_split or {}), "unit": unit}  # approved は人の判断なので書き換えない
         save_plan(out, args.pdf, articles, split)
+        figure_index.save_index(figures_path, figures)
     except (ValueError, OSError, json.JSONDecodeError) as e:
         print(f"エラー: {e}", file=sys.stderr)
         return 1

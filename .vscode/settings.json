@@ -1,4 +1,5 @@
 {
+    "python.terminal.activateEnvironment": false,
     "workbench.editorAssociations": {
         "*.copilotmd": "vscode.markdown.preview.editor",
         "*.parquet": "duckdb.dataFileViewer",

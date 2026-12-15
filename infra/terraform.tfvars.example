@@ -1,0 +1,5 @@
+# コピーして terraform.tfvars にする（.gitignore 済み）
+project_id     = "dopagaki-pub-highlighter"
+allowed_emails = ["you@example.com"]
+gh_repo        = "owner/private-repo"
+# digest_repo  = "owner/another-private-repo"  # サマリー Issue を別のリポジトリに作るとき（省略時は gh_repo と同じ）

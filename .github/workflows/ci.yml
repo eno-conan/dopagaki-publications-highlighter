@@ -1,26 +1,53 @@
 name: CI
 
 # PRを開いたとき（と開き直したとき）だけ走らせる。追加のpushでは走らない（コミット前のフックで確認する）
-# 手動で走らせたいときは、Actions の「Run workflow」から
+# 手動で走らせたいときは、Actions の「Run workflow」から。デプロイ（deploy.yml）からも、テストとして呼ばれる（docker-build は除く）
 on:
   pull_request:
     types: [opened, reopened]
   workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # ubuntu-latest は古い版（24.04）を指すので、使わない。新しい LTS を、版まで書く
+    runs-on: ubuntu-26.04
     defaults:
       run:
         working-directory: app
     env:
       PYTHONUTF8: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      # setup-uv は、メジャーだけのタグ（v10）が無い。版まで書く
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: app/uv.lock
       - run: uv sync --locked
       - run: uv run ruff check .
+      # 画面の E2E テスト（tests/test_e2e.py）と、Web ページを PDF にするテストに使う Chromium（Dockerfile と同じ入れ方）。
+      # CI では、Chromium が無いと E2E テストは飛ばさずに落ちる（環境変数 CI）
+      - run: uv run playwright install --with-deps chromium
+      # 動画の書き出し（ui/explainer_render.py）のテストに使う。ランナーには入っていない
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: uv run python -m pytest
+
+  # Docker イメージが組めるか（push しない）。依存が Linux・Dockerfile の Python で入るかは、テストでは分からない
+  # （Dependabot が Python を 3.15 に上げて、onnxruntime の wheel が無く、デプロイで初めて落ちたことがある）。
+  # デプロイからの呼び出しでは、デプロイ自身がビルドするので、走らせない
+  docker-build:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

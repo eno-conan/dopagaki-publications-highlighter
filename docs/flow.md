@@ -9,7 +9,7 @@
 ```mermaid
 flowchart TD
     subgraph H1["人"]
-        A["PDF を inbox/ に置く<br/>（作業開始.bat からアップロードでもよい）"]
+        A["PDF を inbox/ に置く<br/>（画面からアップロードでもよい）"]
     end
 
     subgraph S1["取り込み（start.py が Claude を起動して進める）"]
@@ -20,7 +20,7 @@ flowchart TD
     end
 
     subgraph H2["人（スマホでも可）"]
-        F["Issue にチェックを付ける<br/>・対象（★は初期チェック済み）<br/>・目的 / 重点 / 使う色<br/>・最後に「作業開始OK」"]
+        F["Issue にチェックを付ける<br/>・対象（★は初期チェック済み）<br/>・目的 / 重点 / 使う色（推奨は初期チェック済み）<br/>・最後に「作業開始OK」"]
     end
 
     subgraph S2["回答の反映（watch.py → read_answers.py）"]
@@ -53,7 +53,7 @@ flowchart TD
 
 ## 2. データの流れ（何が正で、何が作り直せるか）
 
-`output/<PDF名>/` の中の JSON が正。PDF は JSON から作り直せる生成物。
+`output/pdf/<PDF名>/` の中の JSON が正。PDF は JSON から作り直せる生成物。
 
 ```mermaid
 flowchart LR
@@ -85,9 +85,9 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    BAT["作業開始.bat"] -.-> WEB["web.py<br/>ブラウザの画面"]
+    BAT["dev.sh"] -.-> WEB["web.py<br/>ブラウザの画面"]
     WEB --> START["start.py<br/>取り込みを始める"]
-    WEB --> IO["issue_io.py<br/>回答フォーム・やりとり"]
+    WEB --> IO["core/issue_io.py<br/>回答フォーム・やりとり"]
     START -. "claude -p" .-> PLANAI["Claude<br/>分割案・本文の把握・質問の Issue"]
     PLANAI -. "実行" .-> PLAN["plan_issue.py<br/>分割案"]
     PLANAI -. "実行" .-> ASK["ask_issue.py<br/>質問の Issue"]
@@ -115,8 +115,8 @@ flowchart TD
 
 | 色 | 意味 | ラベル |
 |---|---|---|
-| 青 | 知る | `definition` 定義 / `evidence` 根拠・数値 |
+| 青 | 用語・根拠 | `definition` 用語（単語だけを引く） |
 | 緑 | 方針・実践 | `principle` 原則・主張 / `practice` 実践 |
-| 赤 | 注意 | `warning` 注意・限界 |
+| 赤 | 注意・限界 | `warning` 注意・限界 |
 
 定義は `app/apply_highlights.py` の `GROUPS` / `CATEGORIES`。
