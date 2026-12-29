@@ -60,6 +60,14 @@ def test_alerts_are_checked_when_nothing_declares_them_as_extra():
     assert kinds(grading.check_summary(summary(summary=text), SOURCE)) == [("number", "99")]
 
 
+def test_folding_tags_are_not_words_but_their_contents_are_checked():
+    """折り畳みのタグは書式。中に書いたことは、ふつうの文と同じに確かめる。"""
+    fold = "本文です。\n\n<details>\n<summary>{}</summary>\n\n{}\n\n</details>"
+    assert grading.check_summary(summary(summary=fold.format("補足", "細部です。")), SOURCE) == []
+    found = grading.check_summary(summary(summary=fold.format("Zebra", "99件ある。")), SOURCE)
+    assert set(kinds(found)) == {("word", "Zebra"), ("number", "99")}
+
+
 def test_highlight_quotes_must_be_in_the_source():
     rows = [
         {"text": "tested 18\nmodels", "category": "evidence"},
@@ -70,6 +78,12 @@ def test_highlight_quotes_must_be_in_the_source():
         ("quote", "tested 19 models"),
         ("definition_length", "Focused inputs averaged ~300 tokens"),
     ]
+
+
+def test_highlight_that_starts_with_a_pointer_word_is_a_form_finding():
+    source = "この設定は要る。設定は要る。"
+    rows = [{"text": "この設定は要る", "category": "warning"}, {"text": "設定は要る", "category": "warning"}]
+    assert kinds(grading.check_highlights(rows, source)) == [("dangling_start", "この設定は要る")]
 
 
 def test_keywords_and_essentials_counts():

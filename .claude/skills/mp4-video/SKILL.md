@@ -119,7 +119,7 @@ shoot([(b, frames)], 出力フォルダ)            # frame["img"] に画像の�
 
 ## 作り方
 
-作業ファイル（`scenes.json` と画像）は `work-gai/<名前>/video/` に置く。コマンドは `app/` で実行する（ffmpeg と Chromium が要る）。
+作業ファイル（`scenes.json` と画像）は `work-dev/<名前>/video/` に置く。コマンドは `app/` で実行する（ffmpeg と Chromium が要る）。
 
 ```bash
 # 1. 点検と静止画（原寸と、スマホの横向きの大きさ *_phone.png）

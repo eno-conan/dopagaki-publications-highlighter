@@ -3,7 +3,7 @@
 # 4種類（Python の uv・GitHub Actions・Docker・Terraform）を1つのグループにまとめて、
 # 毎週 木曜 7:00（日本時間）に、更新を1本の PR にする（multi-ecosystem-groups）。
 # 更新が無い週は、PR は作られない。PR を開くと、CI（.github/workflows/ci.yml）が走る。
-# main に入ると、Dockerfile・app/ の変更はデプロイ（deploy.yml）が拾う。Terraform は PC から apply する（infra/）。
+# main に入った Dockerfile・app/ の変更は、次に手動でデプロイ（deploy.yml）したときに反映される。Terraform は PC から apply する（infra/）。
 #
 # 確認: GitHub の Insights → Dependency graph → Dependabot で、この設定の読み込み結果と、実行の記録が見られる。
 version: 2

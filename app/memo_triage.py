@@ -42,7 +42,9 @@ PROMPT = """\
 def run_claude(prompt: str) -> str:
     cmd = ["claude", "-p", "--safe-mode", "--tools", "", "--no-session-persistence", "--output-format", "text"]
     try:
-        r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT)
+        r = subprocess.run(
+            cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT, check=False
+        )
     except subprocess.TimeoutExpired as e:
         raise ValueError("Claude の応答に時間がかかりすぎました") from e
     except FileNotFoundError as e:

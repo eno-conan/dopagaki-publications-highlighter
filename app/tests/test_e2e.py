@@ -135,7 +135,8 @@ def test_from_upload_to_finished_files(e2e):
     done = page.locator("article.book[data-label='完了']", has_text=NAME)
     done.wait_for()
     title, go = done.locator(".bname"), done.get_by_role("link", name="よむ")
-    assert done.locator(".donemark").inner_text() == "完了" and go.get_attribute("href") == "/library"
+    assert done.locator(".donemark").inner_text() == "完了"
+    assert go.get_attribute("href") == f"/chat?name={quote(NAME)}"  # 一覧ではなく、詳細のページへ
     assert done.locator(".stepper, .detail").count() == 0  # 1段で足りる: 工程の図も、同じことを言う文も出さない
     assert done.bounding_box()["height"] <= 80 and go.bounding_box()["x"] > title.bounding_box()["x"]
     page.goto(base + "/progress")  # 開き直すと、完了したものは出ない（「よむ」に移っている）
@@ -273,9 +274,7 @@ def test_the_form_hides_internal_ids_and_explains_the_stars(e2e):
     assert pane.locator(".form code").count() == 0  # 章の内部の名前（ID）は出さない
     assert re.search(r"[(（]`?[a-z]\d", pane.locator(".form").inner_text()) is None
     assert "★" in pane.locator(".aguide").inner_text() and "推奨" in pane.locator(".aguide").inner_text()
-    card = page.locator(
-        "article.book"
-    )  # 状況は、説明文で伝える。工程の図も、右上の名前のタグも出さない
+    card = page.locator("article.book")  # 状況は、説明文で伝える。工程の図も、右上の名前のタグも出さない
     assert page.locator(".tag").count() == 0 and card.get_attribute("data-label") == "回答待ち"
     assert card.locator(".stepper").count() == 0 and card.locator(".detail").is_visible()
     assert "コメントに書く" not in pane.locator(".form").inner_text()  # 画面では、「補足」と呼ぶ
@@ -337,24 +336,49 @@ def test_the_new_page_keeps_the_intake_open_while_importing(e2e):
     assert page.locator('.tabs a[href="/progress"]').get_attribute("href") == "/progress"
 
 
-def test_the_new_page_shows_nothing_but_loading_until_the_status_arrives(e2e):
-    """状況が分かるまでは、送る欄を出さない（先に出して、あとから隠す・足す、をしない）。読み込めなくても、送る欄は使える。"""
+def test_the_new_page_can_be_used_before_the_status_arrives(e2e):
+    """送る欄は、状況の取得を待たない。待っているのは一覧だけだと分かるようにする。読み込めなくても、使える。"""
     _, base, page = e2e
     held = []
     page.route("**/api/status", lambda route: held.append(route))  # 応答を止めておく
     page.goto(base + "/new")
     page.locator("#boot").wait_for()
-    assert page.locator("#uploadbox").is_hidden()
-    assert page.locator("#nav-ask-n").inner_text() == ""  # 届くまで、件数は出さない（回る印は、少し待ってから出る）
-    held[0].continue_()  # 応答が届くと、送る欄だけが出る（読み込み中は消える）
+    assert "取り込み中のもの" in page.locator("#boot").inner_text()
+    assert page.locator("#uploadbox").is_visible() and page.locator("#file").is_enabled()
+    page.get_by_role("radio", name="テキスト").check()
+    assert page.locator("#pane-text").is_visible()
+    assert page.locator("#nextstep").inner_text() == ""  # 状況で変わる案内は、分かってから出す
+    assert page.locator("#nav-ask-n").inner_text() == ""
+    held[0].continue_()
     page.unroute("**/api/status")
-    page.locator("#intake").wait_for()
-    assert page.locator("#boot").is_hidden()
+    page.locator("#boot").wait_for(state="hidden")
+    assert "送ると" in page.locator("#nextstep").inner_text()
     page.route("**/api/status", lambda route: route.abort())  # つながらないとき
     page.goto(base + "/new")
-    page.locator("#intake").wait_for()  # 「読み込み中…」で止めず、送る欄を出す
-    assert page.locator("#boot").is_hidden()
+    page.locator("#boot").wait_for(state="hidden")  # 「確かめています」で止めない
+    assert page.locator("#uploadbox").is_visible()
     page.unroute("**/api/status")
+
+
+def test_something_sent_before_the_first_status_arrives_is_listed(e2e):
+    """最初の取得の途中で送っても、送る前の古い状況のまま残らず、取り直して一覧に出す。"""
+    _, base, page = e2e
+    held = []
+
+    def hold_first(route):
+        if held:
+            route.continue_()
+        else:
+            held.append((route, route.fetch()))  # 送る前の状況を取っておき、あとで返す
+
+    page.route("**/api/status", hold_first)
+    page.goto(base + "/new")
+    page.set_input_files("#file", str(ui_tour.SAMPLE))
+    page.get_by_role("button", name="PDF を送る").click()
+    page.locator("#msg.ok").wait_for()
+    route, stale = held[0]
+    route.fulfill(response=stale)
+    page.locator("article.book", has_text=NAME).wait_for(timeout=4000)
 
 
 def test_the_notification_comes_after_the_screen_is_drawn(e2e):
@@ -412,8 +436,12 @@ def test_the_notification_link_finds_a_finished_book_on_a_later_page(e2e):
     """通知の URL（?book=）は、絞り込みが残っていても、その資料のあるページを開き、中身を出す。"""
     _, base, page = e2e
     books = [
-        {"name": f"本{i:02}", "label": "完了", "answered_at": f"2026-01-{30 - i:02}",
-         "files": [{"name": "a.pdf", "url": "/files/a", "size": 1}]}  # 詳細のページが無く、一覧で開くもの
+        {
+            "name": f"本{i:02}",
+            "label": "完了",
+            "answered_at": f"2026-01-{30 - i:02}",
+            "files": [{"name": "a.pdf", "url": "/files/a", "size": 1}],
+        }  # 詳細のページが無く、一覧で開くもの
         for i in range(15)
     ]
     page.route("**/api/status", lambda r: r.fulfill(json={"ok": True, "books": books}))
@@ -422,6 +450,27 @@ def test_the_notification_link_finds_a_finished_book_on_a_later_page(e2e):
     card = page.locator("article.book:focus")
     assert "本12" in card.inner_text() and card.locator(".ctoggle").get_attribute("aria-expanded") == "true"
     assert page.inner_text("#pnum") == "2 / 2" and page.input_value("#q") == ""
+
+
+def test_the_notification_of_a_finished_book_opens_its_detail_page(e2e):
+    """完了の通知（URL の ?book=・画面の通知）は、一覧でなく、その資料の詳細のページを開く。選びかけは消さない。"""
+    _, base, page = e2e
+    books = [{"name": "本 1", "label": "完了", "chat": True, "issue_state": "open"}]
+    page.route("**/api/status", lambda r: r.fulfill(json={"ok": True, "books": books}))
+    detail = f"{base}/chat?name={quote('本 1')}"
+    page.goto(f"{base}/library?book={quote('本 1')}")
+    page.wait_for_url(detail)
+
+    page.goto(base + "/library")
+    page.locator("article.book").wait_for()
+    page.evaluate("openBook('本 1', '完了')")  # 「よむ」を開いているときの通知
+    page.wait_for_url(detail)
+
+    page.goto(base + "/library")
+    page.locator(".pickbox").check()
+    page.evaluate("openBook('本 1', '完了')")
+    page.get_by_role("link", name="この資料を開く（新しいタブ）").wait_for()
+    assert page.url == base + "/library" and page.locator(".pickbox").is_checked()
 
 
 def test_the_notification_text_does_not_name_a_pdf(e2e):
@@ -578,8 +627,12 @@ def test_an_item_waiting_for_a_slot_says_so_without_a_spinner(e2e):
     def queued(route):
         data = route.fetch().json()
         data["books"] = [
-            {"name": "待っている本", "label": "取り込み中", "queued": True,
-             "detail": "順番待ちです。ほかの資料の案ができ次第、始めます"},
+            {
+                "name": "待っている本",
+                "label": "取り込み中",
+                "queued": True,
+                "detail": "順番待ちです。ほかの資料の案ができ次第、始めます",
+            },
             {"name": "作成中の本", "label": "取り込み中", "detail": "PDF を受け取りました"},
         ]
         route.fulfill(json=data)
@@ -849,12 +902,12 @@ def test_the_library_card_has_no_fold_and_the_detail_page_has_the_results(e2e):
     assert page.locator("#cuse summary", has_text="利用費の目安").is_visible()
     assert page.locator("#csum").inner_text().strip()
     assert_accessible(page, state="詳細（成果物と利用費の目安）")
-    order = page.locator("#cmain .cgroup > details summary h3").all_inner_texts()
-    assert order == ["質問して確かめる", "動画で広げる", "過去の資料とつなげる"]
+    order = page.locator("#cdtabs [role=tab]").evaluate_all("els => els.map(e => e.firstChild.data)")
+    assert order == ["質問", "動画", "過去の資料"]
 
 
 def test_the_hover_areas_of_a_library_card_match(e2e):
-    """左のチェックとタイトルの帯は、ポインターを載せたときに色が付く範囲の、上下の高さと端からの余白がそろう。"""
+    """左のチェック・タイトルの帯・右のピンは、ポインターを載せたときに色が付く範囲の、上下の高さと端からの余白がそろう。"""
     _, base, page = e2e
     url = "https://github.com/me/books/issues/1"
     book = {"name": "そろえる本", "label": "完了", "chat": True, "source": "URL", "digest_url": url,
@@ -865,10 +918,11 @@ def test_the_hover_areas_of_a_library_card_match(e2e):
         page.goto(base + "/library")
         card = page.locator("article.book").first
         card.wait_for()
-        c, pick, band = (x.bounding_box() for x in (card, card.locator(".pick"), card.locator(".bttl")))
-        gaps = [pick["y"] - c["y"], pick["x"] - c["x"], band["y"] - c["y"]]
-        gaps += [c["y"] + c["height"] - b["y"] - b["height"] for b in (pick, band)]
-        gaps.append(c["x"] + c["width"] - band["x"] - band["width"])
+        parts = (card, card.locator(".pick"), card.locator(".bttl"), card.locator(".cpin"))
+        c, pick, band, pin = (x.bounding_box() for x in parts)
+        gaps = [pick["y"] - c["y"], pick["x"] - c["x"], band["y"] - c["y"], pin["y"] - c["y"]]
+        gaps += [c["y"] + c["height"] - b["y"] - b["height"] for b in (pick, band, pin)]
+        gaps.append(c["x"] + c["width"] - pin["x"] - pin["width"])  # 右端は、ピンのボタン
         assert max(gaps) - min(gaps) <= 1, (width, gaps)
 
 
@@ -959,7 +1013,10 @@ def test_a_queued_book_says_only_that_it_is_waiting(e2e):
     card = page.locator("article.book[data-label='順番待ち']")
     card.wait_for()
     assert card.locator(".qtag").inner_text() == "順番待ち"
-    assert card.locator(".pane, .answer, .detail, .links, .src, .bar").count() == 0
+    assert card.locator(".pane, .answer, .detail, .links, .src").count() == 0
+    # 止まって見えないよう、動いている帯（実線）とは違う「待機中」の帯（点線）を出し、待つ理由を1行で書く
+    assert card.locator(".bar.wait").count() == 1 and card.locator(".bar:not(.wait)").count() == 0
+    assert "終わり次第、自動で始めます" in card.locator(".qwhy").inner_text()
     assert "quiet" in card.get_by_role("button", name="順番待ちをやめる").get_attribute(
         "class"
     )  # 緑の塗りにしない（進める操作に見えるため）
@@ -1116,9 +1173,16 @@ def test_the_library_title_row_leads_to_a_chat_that_can_leave_a_note_on_the_summ
     assert_accessible(page, state="質問して確かめる（下書きのプレビュー）")
     page.keyboard.press("ArrowLeft")  # 矢印キーで、Markdown へ戻る
     assert draft.is_visible()
-    page.get_by_role("button", name="コメントをやめる").click()  # 下書きが消えるので、1回目は確かめるだけ
-    assert "下書きを消します" in page.inner_text("#cdcancel") and draft.is_visible()
-    page.get_by_role("button", name="Issueにコメントする").click()
+    cancel, post = page.locator("#cdcancel"), page.get_by_role("button", name="Issueにコメントする")
+    assert "danger" in cancel.get_attribute("class") and "primary" in post.get_attribute("class")
+    assert page.locator("#cqa .btn.primary:visible").count() == 1  # 下書きがある間の主役は、コメントするボタンだけ
+    left, right = cancel.bounding_box(), post.bounding_box()
+    assert abs(left["y"] - right["y"]) <= 1 and right["x"] - (left["x"] + left["width"]) >= 24  # 同じ行の両端に離す
+    page.get_by_role("button", name="コメントしない").click()  # 確かめずに消す。押し間違いは、元に戻せる
+    assert draft.is_hidden() and "primary" in page.locator("#cask").get_attribute("class")
+    page.get_by_role("button", name="下書きを元に戻す").click()
+    assert draft.input_value() == "### 一体資産\n**直した**メモ"
+    post.click()
     toast = page.locator("#toasts .toast")  # 成功は、右下のお知らせに出す（欄の中には残さない）
     toast.get_by_text("サマリー Issue にコメントしました").wait_for()
     assert toast.get_by_role("link", name="コメントを開く（新しいタブ）").get_attribute("href") == url
@@ -1295,7 +1359,7 @@ def test_the_detail_page_makes_a_script_edits_it_and_exports_a_video(e2e, monkey
         Path(__file__).resolve().parents[2]
         / ".claude"
         / "skills"
-        / "explainer-video"
+        / "material-video"
         / "examples"
         / "harvey-balls.json"
     )
@@ -1319,9 +1383,13 @@ def test_the_detail_page_makes_a_script_edits_it_and_exports_a_video(e2e, monkey
     monkeypatch.setattr(explainer_render, "encode", encode)
 
     page.goto(base + "/chat?name=" + quote("丸の表"))
-    page.wait_for_selector("#vsec:not([hidden])")
-    page.locator("#vsec > summary").click()
+    page.wait_for_selector("#cmain:not([hidden])")
+    page.locator("#cqa > summary").click()
+    page.get_by_role("tab", name="動画").click()
     assert page.get_by_label("短め").is_checked() or page.locator("input[name=vlen]").first.is_checked()
+    rows = [r.bounding_box() for r in page.locator("#vlen label").all()]  # 3つは縦に、詰めて並ぶ
+    assert len(rows) == 3 and len({r["x"] for r in rows}) == 1
+    assert all(24 <= b["y"] - a["y"] <= 30 for a, b in zip(rows, rows[1:], strict=False))
     page.get_by_label("広げたい方向").fill("使い分けで")
     page.get_by_role("button", name="台本を作る").click()
     page.wait_for_selector("#vscript:not([hidden])")
@@ -1358,6 +1426,300 @@ def test_the_detail_page_makes_a_script_edits_it_and_exports_a_video(e2e, monkey
     res = page.request.get(base + page.locator("#vvideo").get_attribute("src"), headers={"Range": "bytes=0-3"})
     assert res.status == 206 and res.body() == b"not "
     assert_accessible(page, state="詳細を確認（動画ができたところ）")
+
+
+def _chat_book(digest=True):
+    """部品のテスト用の資料（要約と、ページ付きの重要箇所）。"""
+    folder = start.OUTPUT / "pdf" / "消費税の本"
+    (folder / "summaries").mkdir(parents=True)
+    (folder / "highlights").mkdir()
+    plan = {"split": {"approved": ["p1"]}, "articles": [{"id": "p1", "title": "A", "target": True}]}
+    (folder / "articles.json").write_text(json.dumps(plan), encoding="utf-8")
+    rows = {"highlights": [{"text": "税抜1万円以下のものは1%", "page": 12, "reason": "基準"}]}
+    (folder / "highlights" / "p1.json").write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+    summary = {"title": "税率", "summary": "一体資産は、税抜1万円以下なら1%です。"}
+    (folder / "summaries" / "p1.json").write_text(json.dumps(summary, ensure_ascii=False), encoding="utf-8")
+    (folder / "reading.json").write_text(json.dumps({"output": "issue"}), encoding="utf-8")
+    if digest:
+        (folder / "digest.json").write_text(json.dumps({"issue": 7, "repo": "me/books"}), encoding="utf-8")
+
+
+def _answer_with_parts(monkeypatch):
+    from ui import chat
+
+    items = [
+        {"kind": "conclusion", "text": "1万円以下なら<script>1%</script>です"},
+        {"kind": "evidence", "quote": "税抜1万円以下のものは1%"},
+        {"kind": "example", "text": "9,000円の備品は1%"},
+    ]
+    block = "<<<候補\n" + json.dumps(items, ensure_ascii=False) + "\n候補>>>"
+    monkeypatch.setattr(chat, "ask", lambda title, material, messages: "答えです。\n" + block)
+
+
+def _open_chat_and_ask(page, base):
+    page.goto(base + "/library")
+    page.get_by_role("link", name="消費税の本", exact=True).click()
+    page.wait_for_selector("#cmain:not([hidden])")
+    page.locator("#cqa > summary").click()
+    page.get_by_label("聞きたいこと").fill("一体資産が分からない")
+    page.get_by_role("button", name="聞く", exact=True).click()
+    page.wait_for_selector(".cmsg.assistant .cpart")
+
+
+def test_chat_parts_build_a_comment_draft_and_come_off_again(e2e, monkeypatch):
+    """答えの下の候補を足していくと、下書きが組み上がる。外すと、その部品だけが消える。"""
+    _, base, page = e2e
+    _chat_book()
+    _answer_with_parts(monkeypatch)
+    _open_chat_and_ask(page, base)
+    assert page.locator(".cpart").count() == 3
+    assert "<script>" in page.inner_text(".cpart.conclusion p") and page.locator(".cpart script").count() == 0
+    assert_accessible(page, state="質問して確かめる（部品の候補が出たところ）")
+    page.get_by_role("button", name="根拠（税抜1万円以下のものは1%）を下書きに足す").click()
+    page.get_by_role("button", name="具体例（9,000円の備品は1%）を下書きに足す").click()
+    draft = page.get_by_label("コメントの下書き（Markdown）")
+    assert draft.input_value() == (
+        "> 税抜1万円以下のものは1%\n> （資料 p.12）\n\n例（Claude が作った例）: 9,000円の備品は1%"
+    )
+    assert "足しました" in page.inner_text("#cpmsg")
+    assert_accessible(page, state="質問して確かめる（部品を足した下書き）")
+    page.get_by_role("button", name="根拠（税抜1万円以下のものは1%）を下書きから外す").click()
+    assert draft.input_value() == "例（Claude が作った例）: 9,000円の備品は1%"
+    page.reload()  # 開き直しても、足している・いないは下書きから読み直される
+    page.wait_for_selector(".cpart")
+    assert page.get_by_role("button", name="具体例（9,000円の備品は1%）を下書きから外す").is_visible()
+    assert page.get_by_role("button", name="根拠（税抜1万円以下のものは1%）を下書きに足す").is_visible()
+
+
+def test_chat_part_that_was_edited_in_the_draft_goes_back_to_add_and_the_edit_stays(e2e, monkeypatch):
+    _, base, page = e2e
+    _chat_book()
+    _answer_with_parts(monkeypatch)
+    _open_chat_and_ask(page, base)
+    add = page.get_by_role("button", name="具体例（9,000円の備品は1%）を下書きに足す")
+    add.click()
+    draft = page.get_by_label("コメントの下書き（Markdown）")
+    draft.fill("直した例: 9,000円の備品は1%")  # 下書きで直すと、元の形では見つからなくなる
+    # 足した扱いでなくなるので、もう一度足せる
+    page.get_by_role("button", name="具体例（9,000円の備品は1%）を下書きに足す").click()
+    assert draft.input_value().count("9,000円の備品は1%") == 2
+    assert draft.input_value().startswith("直した例")  # 直した文は消えていない
+
+
+def test_chat_stacked_draft_can_be_rewritten_by_claude_and_undone(e2e, monkeypatch):
+    """部品を積んだあと、Claude にまとめ直させる。結果は下書きに入り、直前の下書きに戻せる。"""
+    from ui import chat
+
+    _, base, page = e2e
+    _chat_book()
+    _answer_with_parts(monkeypatch)
+    sent = []
+    monkeypatch.setattr(
+        chat, "redraft", lambda title, messages, current: sent.append(current) or "### まとめ直し\n\n整えた本文"
+    )
+    _open_chat_and_ask(page, base)
+    page.get_by_role("button", name="具体例（9,000円の備品は1%）を下書きに足す").click()
+    draft = page.get_by_label("コメントの下書き（Markdown）")
+    stacked = draft.input_value()
+    page.get_by_role("button", name="まとめ直す", exact=True).click()
+    page.wait_for_function("document.querySelector('#cdtext').value.startsWith('### まとめ直し')")
+    assert sent == [stacked]  # 人が積んだ下書きが、そのまま Claude に渡る
+    assert_accessible(page, state="質問して確かめる（まとめ直した下書き）")
+    page.get_by_role("button", name="まとめ直す前に戻す").click()
+    assert draft.input_value() == stacked
+
+
+def test_chat_rewrite_failure_keeps_the_stacked_draft(e2e, monkeypatch):
+    from ui import chat
+
+    _, base, page = e2e
+    _chat_book()
+    _answer_with_parts(monkeypatch)
+
+    def refuse(title, messages, current):
+        raise ValueError("Claude が、根拠の引用を変えてしまいました。もう一度まとめ直してください")
+
+    monkeypatch.setattr(chat, "redraft", refuse)
+    _open_chat_and_ask(page, base)
+    page.get_by_role("button", name="具体例（9,000円の備品は1%）を下書きに足す").click()
+    draft = page.get_by_label("コメントの下書き（Markdown）")
+    stacked = draft.input_value()
+    page.get_by_role("button", name="まとめ直す", exact=True).click()
+    page.wait_for_function("document.querySelector('#cpmsg').textContent.includes('まとめ直せませんでした')")
+    assert "引用を変えてしまいました" in page.inner_text("#cpmsg")
+    assert draft.input_value() == stacked  # 失敗しても、積んだ下書きは消えない
+
+
+def test_chat_answers_without_parts_or_without_a_summary_issue_show_no_cards(e2e, monkeypatch):
+    from ui import chat
+
+    _, base, page = e2e
+    _chat_book(digest=False)
+    _answer_with_parts(monkeypatch)
+    page.goto(base + "/chat?name=" + quote("消費税の本"))  # Issue が無いと、一覧にはリンクが出ないので、直接開く
+    page.wait_for_selector("#cmain:not([hidden])")
+    page.locator("#cqa > summary").click()
+    page.get_by_label("聞きたいこと").fill("質問")
+    page.get_by_role("button", name="聞く", exact=True).click()
+    page.wait_for_selector(".cmsg.assistant")
+    assert page.locator(".cpart").count() == 0  # サマリー Issue が無いと、下書きに足す先が無い
+    monkeypatch.setattr(chat, "ask", lambda title, material, messages: "ただの答え")
+    page.get_by_label("聞きたいこと").fill("もう1つ")
+    page.get_by_role("button", name="聞く", exact=True).click()
+    page.locator(".cmsg.assistant").nth(1).wait_for()
+    assert page.locator(".cparts").count() == 0
+
+
+def _open_detail(page, base):
+    page.goto(base + "/chat?name=" + quote("消費税の本"))
+    page.wait_for_selector("#cmain:not([hidden])")
+
+
+def test_the_question_panel_floats_beside_the_summary(e2e):
+    """質問は、右下のボタンから開くパネル。要約に重ならず、開いたまま要約を選べる。Esc で閉じても、書きかけは残る。"""
+    _, base, page = e2e
+    _chat_book()
+    _open_detail(page, base)
+    assert "「さらに理解する」" in page.inner_text("#clead")
+    button = page.locator("#cqa > summary")
+    assert button.inner_text().strip() == "さらに理解する"
+    box = button.bounding_box()
+    assert box["x"] + box["width"] > 1200 and box["y"] + box["height"] > 840  # 右下
+    assert_accessible(page, state="詳細（質問のパネルを閉じたところ）")
+    size = "e => getComputedStyle(e).fontSize"
+    assert button.evaluate(size) == "14px"
+    button.click()
+    question = page.get_by_label("聞きたいこと")
+    page.wait_for_function("document.activeElement.id === 'cq'")  # 開いたら、すぐ書ける
+    inside = [question, page.locator("#cdtitle"), page.locator("#cask"), page.locator("#dtab-q")]
+    assert [e.evaluate(size) for e in inside] == ["12px"] * 4  # パネルの中は、ページより1段階小さい字
+    assert page.locator("#csum .md").evaluate(size) == "14px"  # パネルの外は、そのまま
+    ems = "e => parseFloat(getComputedStyle(e).height) / parseFloat(getComputedStyle(e).fontSize)"
+    assert question.evaluate(ems) == 8
+    panel = page.locator("#cqa")
+    for width in (1280, 1024):
+        page.set_viewport_size({"width": width, "height": 800})
+        text = page.locator("#csum .md").bounding_box()
+        assert panel.bounding_box()["x"] >= text["x"] + min(text["width"], 588)  # 要約の1行は、長くて 42em（588px）
+    for width, height in ((1920, 1000), (1280, 900)):  # 画面の幅の3分の1、高さの半分
+        page.set_viewport_size({"width": width, "height": height})
+        box = panel.bounding_box()
+        assert abs(box["width"] - width / 3) <= 2 and abs(box["height"] - height / 2) <= 2
+        pane = page.locator("#dpane-q").bounding_box()
+        assert pane["y"] + pane["height"] <= box["y"] + box["height"]  # 中身が、パネルの下にはみ出さない
+    page.locator("#csum").get_by_text("一体資産は").click(click_count=3)  # モーダルではない: 開いたまま、要約を選べる
+    assert "一体資産は" in page.evaluate("getSelection().toString()") and question.is_visible()
+    before = panel.bounding_box()["width"]
+    page.get_by_role("button", name="広げる", exact=True).click()
+    for width, height in ((1920, 1000), (1280, 900)):  # 幅も高さも、ふだんの1.5倍（幅は画面の2分の1、高さは4分の3）
+        page.set_viewport_size({"width": width, "height": height})
+        box, pane = panel.bounding_box(), page.locator("#dpane-q").bounding_box()
+        assert abs(box["width"] - width / 2) <= 2 and abs(box["height"] - height * 3 / 4) <= 2
+        assert 0 <= box["y"] + box["height"] - (pane["y"] + pane["height"]) <= 4  # 中身も、いっしょに伸びる
+    assert_accessible(page, state="詳細（質問のパネルを広げたところ）")
+    page.get_by_role("button", name="縮める", exact=True).click()
+    assert panel.bounding_box()["width"] == before
+    question.fill("書きかけ")
+    page.keyboard.press("Escape")
+    assert question.is_hidden() and page.evaluate("document.activeElement === document.querySelector('#cqa>summary')")
+    button.click()
+    assert question.input_value() == "書きかけ"
+
+
+def test_the_question_panel_is_a_bottom_sheet_on_a_phone(e2e, monkeypatch):
+    """狭い幅では、下から出る。やり取りがあっても、開いた直後は要約を覆わない。"""
+    from ui import chat
+
+    _, base, page = e2e
+    _chat_book()
+    monkeypatch.setattr(chat, "ask", lambda title, material, messages: "答えです")
+    page.set_viewport_size({"width": 390, "height": 800})
+    _open_detail(page, base)
+    page.locator("#cqa > summary").click()
+    box = page.locator("#cqa").bounding_box()
+    assert box["x"] == 0 and box["width"] == 390 and round(box["y"] + box["height"]) == 800 and box["y"] >= 300
+    assert page.locator("#cwide").is_hidden()
+    page.locator("#csum .md").evaluate("e => scrollTo(0, e.getBoundingClientRect().top + scrollY - 80)")
+    seen = "e => {const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x+20, r.y+10));}"
+    assert page.locator("#csum .md").evaluate(seen)  # 開いたまま送っても、見出しの枠やパネルに隠れず、要約を読める
+    page.evaluate("window.scrollTo(0,0)")  # 上のナビに半分隠れたボタンを、押す的の小ささと数えないように
+    assert_accessible(page, state="詳細（スマホ幅で質問のパネルを開いたところ）")
+    page.get_by_label("聞きたいこと").fill("質問")
+    page.get_by_role("button", name="聞く", exact=True).click()
+    page.locator(".cmsg.assistant").wait_for()
+    page.reload()
+    page.wait_for_selector("#cmain:not([hidden])")
+    assert page.get_by_label("聞きたいこと").is_hidden()
+    page.locator("#cqa > summary").click()
+    assert page.locator(".cmsg.assistant").is_visible()
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+
+
+def test_an_answer_that_arrives_while_the_panel_is_closed_shows_on_the_button(e2e, monkeypatch):
+    from ui import chat
+
+    _, base, page = e2e
+    _chat_book()
+    gate = threading.Event()
+    monkeypatch.setattr(chat, "ask", lambda title, material, messages: gate.wait(10) and "答えです")
+    _open_detail(page, base)
+    button = page.locator("#cqa > summary")
+    button.click()
+    page.get_by_label("聞きたいこと").fill("質問")
+    page.get_by_role("button", name="聞く", exact=True).click()
+    page.keyboard.press("Escape")
+    assert button.inner_text().strip() == "作業中…"
+    gate.set()
+    button.get_by_text("返事を確かめる").wait_for()
+    button.click()
+    assert page.locator(".cmsg.assistant").is_visible()
+    page.keyboard.press("Escape")
+    assert button.inner_text().strip() == "さらに理解する"
+
+
+def test_the_dock_switches_between_question_video_and_past_material(e2e, monkeypatch):
+    """右下のパネルは、質問・動画・過去の資料をタブで切り替える。見ていない間に届いた結果は、ボタンとタブで分かる。"""
+    from ui import chat, related
+
+    _, base, page = e2e
+    _chat_book()
+    monkeypatch.setattr(chat, "ask", lambda title, material, messages: "答えです")
+    gate = threading.Event()
+    found = {"results": [], "judged": True, "total": 9, "candidates": 0}
+    monkeypatch.setattr(related, "find", lambda *a, **k: gate.wait(10) and found)
+    _open_detail(page, base)
+    button = page.locator("#cqa > summary")
+    button.click()
+    tabs = page.locator("#cdtabs [role=tab]:visible")
+    assert tabs.all_inner_texts() == ["質問", "動画", "過去の資料"]
+    page.get_by_label("聞きたいこと").fill("書きかけ")
+    page.get_by_role("tab", name="質問").focus()
+    page.keyboard.press("ArrowRight")
+    assert page.get_by_role("button", name="台本を作る").is_visible() and page.locator("#cq").is_hidden()
+    assert_accessible(page, state="詳細（右下のパネルの、動画のタブ）")
+    page.keyboard.press("End")
+    page.get_by_role("button", name="過去の資料を探す").click()
+    page.get_by_role("tab", name="質問").click()
+    assert page.get_by_label("聞きたいこと").input_value() == "書きかけ"
+    gate.set()
+    page.locator("#dtab-r .cnew").wait_for()  # 別のタブを見ている間に届いた
+    page.keyboard.press("Escape")
+    assert button.inner_text().strip() == "結果を確かめる"
+    button.click()
+    assert page.locator("#crel").is_visible() and page.locator("#dtab-r .cnew").is_hidden()
+
+
+def test_toasts_do_not_cover_the_question_button_or_panel(e2e):
+    _, base, page = e2e
+    _chat_book()
+    for width in (1280, 390):
+        page.set_viewport_size({"width": width, "height": 800})
+        _open_detail(page, base)
+        page.evaluate("void toast('お知らせ',[],[],null)")  # void: 返る関数（閉じる）を、Playwright に呼ばせない
+        for _state in ("閉じている", "開いている"):
+            t, d = page.locator("#toasts .toast").bounding_box(), page.locator("#cqa").bounding_box()
+            assert t["y"] + t["height"] <= d["y"] and t["y"] >= 57
+            page.locator("#cqa > summary").click()
 
 
 def test_the_chat_takes_images_and_keeps_them_in_the_browser(e2e, monkeypatch):
@@ -1507,8 +1869,8 @@ def test_the_library_and_the_detail_page_close_and_reopen_summary_issues(e2e, mo
     assert_bubble()
     info.click()
     page.set_viewport_size(size)
-    page.get_by_role("button", name="Issue を閉じる（2件）").click()
-    page.locator("#toasts .toast").get_by_text("2件の Issue を閉じました").wait_for()
+    page.get_by_role("button", name="Close（2件）").click()
+    page.locator("#toasts .toast").get_by_text("2件のIssueを閉じました").wait_for()
     assert page.inner_text("#bmsg") == ""  # 成功は、欄に残さない
     assert page.evaluate("!document.activeElement.closest('#toasts')")  # お知らせに、フォーカスを移さない
 
@@ -1525,12 +1887,12 @@ def test_the_library_and_the_detail_page_close_and_reopen_summary_issues(e2e, mo
     assert page.get_by_role("button", name="元に戻す").count() == 0
     assert page.locator(".pickbox:checked").count() == 2 and page.locator(".moved").count() == 2
     assert_accessible(page, state="よむ（Issue を閉じたところ）")
-    page.get_by_role("button", name="Issue を再オープン（2件）").click()
-    page.get_by_text("2件の Issue を再オープンしました").wait_for()
+    page.get_by_role("button", name="Reopen（2件）").click()
+    page.get_by_text("2件のIssueを再オープンしました").wait_for()
     assert set(state.values()) == {"open"}
     assert page.locator(".pickbox:checked").count() == 2 and page.locator(".moved").count() == 0
-    page.get_by_role("button", name="Issue を閉じる（2件）").click()
-    page.get_by_text("2件の Issue を閉じました").wait_for()
+    page.get_by_role("button", name="Close（2件）").click()
+    page.get_by_text("2件のIssueを閉じました").wait_for()
     # 条件を選び直すと、閉じた資料はオープンの一覧から消える
     page.get_by_role("radio", name="クローズ済み").check()
     page.get_by_role("radio", name="オープン").check()
@@ -1549,17 +1911,17 @@ def test_the_library_and_the_detail_page_close_and_reopen_summary_issues(e2e, mo
     assert page.locator("article.book").count() == 1 and "クローズ済み" not in page.inner_text("#list")
     assert_accessible(page, state="よむ（クローズ済みだけを表示）")
     page.get_by_role("checkbox", name="本A を選ぶ").check()
-    page.get_by_role("button", name="Issue を再オープン（1件）").click()
-    page.get_by_text("1件の Issue を再オープンしました").wait_for()
+    page.get_by_role("button", name="Reopen（1件）").click()
+    page.get_by_text("1件のIssueを再オープンしました").wait_for()
     assert state["本A"] == "open"
     page.goto(f"{base}/chat?name={quote('本A')}")
-    page.get_by_role("button", name="Issue を閉じる").click()
-    page.get_by_text("1件の Issue を閉じました").wait_for()
+    page.get_by_role("button", name="Close", exact=True).click()
+    page.get_by_text("1件のIssueを閉じました").wait_for()
     assert state["本A"] == "closed"
-    page.get_by_role("button", name="Issue を再オープン").wait_for()
+    page.get_by_role("button", name="Reopen", exact=True).wait_for()
     assert_accessible(page, state="詳細を確認（Issue を閉じたところ）")
-    page.get_by_role("button", name="Issue を再オープン").click()
-    page.get_by_role("button", name="Issue を閉じる").wait_for()
+    page.get_by_role("button", name="Reopen", exact=True).click()
+    page.get_by_role("button", name="Close", exact=True).wait_for()
     assert state["本A"] == "open"
 
 
@@ -1584,8 +1946,8 @@ def test_while_issues_are_closing_other_actions_wait_but_the_detail_page_opens(e
     try:
         page.goto(f"{base}/library")
         page.get_by_role("checkbox", name="本A を選ぶ").check()
-        page.get_by_role("button", name="Issue を閉じる（1件）").click()
-        page.get_by_text("Issue を閉じています…").wait_for()
+        page.get_by_role("button", name="Close（1件）").click()
+        page.get_by_text("Issueを閉じています…").wait_for()
         for selector in ("#bclose", "#bmerge", "#updnow"):
             assert page.get_attribute(selector, "aria-disabled") == "true", selector
         assert page.locator("#pickall").is_disabled() and page.locator(".pickbox").is_disabled()
@@ -1593,7 +1955,7 @@ def test_while_issues_are_closing_other_actions_wait_but_the_detail_page_opens(e
             assert page.eval_on_selector(selector, "e => getComputedStyle(e).opacity") == "1", selector
         assert_accessible(page, state="よむ（Issue を閉じているところ）")
         page.locator("a.tlink").click()
-        page.get_by_role("button", name="Issue を閉じる").wait_for()  # 詳細は、待たされずに開く
+        page.get_by_role("button", name="Close", exact=True).wait_for()  # 詳細は、待たされずに開く
         assert not finished.is_set()
     finally:
         release.set()
@@ -1715,8 +2077,9 @@ def test_chat_page_finds_related_issues_when_the_fold_is_opened(e2e, monkeypatch
     page.goto(base + "/chat?name=" + quote("関連の本"))
     page.wait_for_selector("#cmain:not([hidden])")
     assert calls == []  # 開くまでは、Claude を呼ばない
-    assert page.locator(".cgroup > details").count() == 3  # 3つの行は、1枚のカードにまとめる
-    page.locator("#crel > summary").click()
+    assert page.locator("#crfind").is_hidden()  # 右下のパネルの中に、閉じて置く
+    page.locator("#cqa > summary").click()
+    page.get_by_role("tab", name="過去の資料").click()
     assert page.get_by_role("button", name="過去の資料を探す").is_visible()
     page.wait_for_timeout(300)
     assert calls == []  # 開いただけでは、探さない
@@ -1727,8 +2090,8 @@ def test_chat_page_finds_related_issues_when_the_fold_is_opened(e2e, monkeypatch
     assert page.locator("#crfind").is_hidden()  # 探し終えたら、ボタンは出さない
     assert "#3 前の資料" in page.inner_text("#crbody") and "言葉が一致した順" in page.inner_text("#crbody")
     assert_accessible(page, state="詳細を確認（過去の資料とつなげる）")
-    page.locator("#crel > summary").click()
-    page.locator("#crel > summary").click()  # 閉じて開き直しても、結果は残り、探し直さない
+    page.get_by_role("tab", name="質問").click()
+    page.get_by_role("tab", name="過去の資料").click()  # 別のタブを見て戻っても、結果は残り、探し直さない
     assert len(calls) == 2
 
 
@@ -1863,22 +2226,24 @@ def test_working_cards_are_slim_and_come_first_on_the_answer_page(e2e):
     slim = cards.nth(0)
     assert slim.locator(".stepper, .detail, .srcurls, .mblock, .src, .links").count() == 0
     assert cards.nth(1).locator(".qtag").inner_text() == "順番待ち"
+    assert cards.nth(1).locator(".qwhy").inner_text() == "自動で始めます"  # 待つ理由（サーバーの説明文）
+    assert cards.nth(1).locator(".bar.wait").count() == 1 and cards.nth(0).locator(".bar.wait").count() == 0
 
     def box(locator):
         return locator.bounding_box()
 
-    title, stop = box(slim.locator(".bname")), box(slim.get_by_role("button", name="作成中断"))
+    title, stop = box(slim.locator(".bname")), box(slim.get_by_role("button", name="作業を中断"))
     assert stop["x"] > title["x"] and stop["y"] < title["y"] + title["height"]  # 見出しの右に並ぶ
     assert box(slim)["height"] <= 80 and box(slim.locator(".bar"))["y"] > stop["y"] + stop["height"]  # バーは下の縁
     page.set_viewport_size({"width": 390, "height": 800})
-    title, stop = box(slim.locator(".bname")), box(slim.get_by_role("button", name="作成中断"))
+    title, stop = box(slim.locator(".bname")), box(slim.get_by_role("button", name="作業を中断"))
     assert stop["y"] >= title["y"] + title["height"]  # 狭い幅では、ボタンは下の段
     assert page.evaluate("document.documentElement.scrollWidth") <= 390
     page.set_viewport_size({"width": 1280, "height": 720})
     assert page.locator(".stepper").count() == 0  # 工程の図は、どのカードにも出さない
     assert_accessible(page, state="こたえる（進行中のカード）")
-    slim.get_by_role("button", name="作成中断").click()  # 1回目は、確認に変わるだけ
-    assert slim.get_by_role("button", name="もう一度押すと作成を中断します").is_visible()
+    slim.get_by_role("button", name="作業を中断").click()  # 1回目は、確認に変わるだけ
+    assert slim.get_by_role("button", name="もう一度押すと作業を中断します").is_visible()
 
     work.update(label="完了", working=False)
     page.evaluate("refresh()")  # 完了しても、上に残り、中身の形はこれまでどおり
@@ -2000,8 +2365,7 @@ def test_an_open_page_keeps_working_after_the_server_restarts_and_draft_failures
     error = page.locator("#cpmsg.err")
     error.wait_for()
     assert error.inner_text() == (
-        "下書きを作れませんでした。"
-        "数分時間をおいて、「コメントの下書きを作る」を押してください。"
+        "下書きを作れませんでした。数分時間をおいて、「コメントの下書きを作る」を押してください。"
     )
 
 
@@ -2057,3 +2421,150 @@ def test_merged_urls_are_acknowledged_in_the_heading_with_only_the_name(e2e, mon
     assert page.locator("#msg .done-body > strong").inner_text() == "1件を受け付けました（3つの URL を1つにまとめる）"
     assert page.locator("#msg li").all_inner_texts() == ["m-1"]
     assert page.locator("#msg .done-body > p").count() == 0
+
+
+def test_the_chat_page_shows_the_shared_urls_next_to_the_source_badge(e2e):
+    """詳細を確認ページ: 共有した URL を、バッジの右に出す（1件はドメイン、複数は一覧、4件以上は3件＋「他N件」）。"""
+    _, base, page = e2e
+    folder = start.OUTPUT / "url" / "共有の本"
+    (folder / "summaries").mkdir(parents=True)
+    plan = {"split": {"approved": ["p1"]}, "articles": [{"id": "p1", "title": "A", "target": True}]}
+    (folder / "articles.json").write_text(json.dumps(plan), encoding="utf-8")
+    (folder / "summaries" / "p1.json").write_text(json.dumps({"title": "税", "summary": "要約"}), encoding="utf-8")
+    urls = [f"https://www.site{i}.example/blog/post-{i}" for i in range(1, 6)]
+    shown = {"urls": urls[:1], "digest_url": "https://github.com/me/books/issues/9"}
+
+    def patch(route):
+        data = route.fetch().json()
+        route.fulfill(json={**data, **shown})
+
+    page.route("**/api/chat?*", patch)
+
+    def load():
+        page.goto(base + "/chat?name=" + quote("共有の本"))
+        page.wait_for_selector("#cmain:not([hidden])")
+        return page.locator(".csrcrow")
+
+    row = load()
+    assert row.locator(".csrc a").count() == 1 and row.locator(".csrc a").inner_text().startswith("site1.example")
+    assert row.locator(".csrchead").count() == 0 and row.locator(".csrmore").count() == 0
+    assert row.locator(".csrc a").get_attribute("href") == urls[0]
+    assert row.locator(".csrc a").get_attribute("target") == "_blank"
+    shown["urls"] = urls[:3]
+    row = load()
+    assert row.locator(".csrchead").inner_text() == "元の記事（3件）"
+    assert row.locator(".csrlist a").count() == 3 and row.locator(".csrmore").count() == 0
+    assert "site2.example" in row.locator(".csrlist li").nth(1).inner_text() and "post-2" in row.inner_text()
+    shown["urls"] = urls
+    row = load()
+    assert row.locator(".csrchead").inner_text() == "元の記事（5件）"
+    assert row.locator(".csrlist a").count() == 3
+    more = row.locator(".csrmore a")
+    assert more.inner_text().startswith("他2件は Issue #9") and more.get_attribute("href").endswith("/issues/9")
+    shown["urls"] = []
+    assert load().locator(".csrc").count() == 0  # PDF の資料は、何も出さない
+    assert_accessible(page, state="詳細を確認（共有した URL）")
+
+
+def _pin_books(n=7):
+    return [
+        {"name": f"本{i}", "title": f"資料{i}", "label": "完了", "answered_at": f"2026-01-{30 - i:02}", "source": "PDF"}
+        for i in range(n)
+    ]
+
+
+def test_pinned_books_show_in_the_bar_whatever_the_search_and_stop_at_five(e2e):
+    """ピン止め（#216）: 検索・ページに関係なく上の欄に出る。付けた直後に見た目が変わる。"""
+    _, base, page = e2e
+    books = _pin_books(12)
+    page.route("**/api/status", lambda r: r.fulfill(json={"ok": True, "books": books, "pins": ["本11", "本3"]}))
+    saved = []
+
+    def api_pin(route):
+        body = json.loads(route.request.post_data)
+        saved.append(body)
+        route.fulfill(json={"ok": True, "pins": ["本11", "本3", body["name"]] if body["pinned"] else ["本3"]})
+
+    page.route("**/api/pin", api_pin)
+    page.goto(
+        base + "/library?q=%E8%B3%87%E6%96%990"
+    )  # 「資料0」だけに絞る（ピンの資料は、絞り込みにも1ページ目にも無い）
+    page.wait_for_selector("#pinbar:not([hidden])")
+    assert (
+        page.locator("#pinlist .pinttl").all_inner_texts() == ["資料11", "資料3"]
+        and page.inner_text("#pinn") == "2 / 5"
+    )
+    assert page.locator("#list .cpin").count() == 1
+    assert page.inner_text("#pinh").startswith("Pinned")
+    page.get_by_role("button", name="Pin: 資料0").click()
+    page.get_by_text("ピン止めしました: 資料0").wait_for()
+    assert saved == [{"name": "本0", "pinned": True}]
+    assert page.locator("#list").get_by_role("button", name="Unpin: 資料0").get_attribute("aria-pressed") == "true"
+    assert page.locator("#pinlist .pinttl").all_inner_texts()[-1] == "資料0"
+    # 外すと「元に戻す」が出る（押し間違いに気づける）
+    page.locator("#pinlist").get_by_role("button", name="Unpin: 資料11").click()
+    page.get_by_text("ピンを外しました: 資料11").wait_for()
+    assert page.locator("#pinundo").count() == 1
+
+
+def test_a_sixth_pin_is_refused_and_a_failed_save_restores_the_view(e2e):
+    _, base, page = e2e
+    books = _pin_books(7)
+    five = [f"本{i}" for i in range(5)]
+    page.route("**/api/status", lambda r: r.fulfill(json={"ok": True, "books": books, "pins": five}))
+    page.goto(base + "/library")
+    page.wait_for_selector("#pinbar:not([hidden])")
+    full = page.get_by_role("button", name="Pin: 資料5")
+    assert full.get_attribute("aria-disabled") == "true"
+    full.click(force=True)  # aria-disabled のボタンも、押せる（理由を出す）
+    page.get_by_text("ピンは5件までです").wait_for()
+    assert page.locator("#pinlist .pinrow").count() == 5
+    # 保存に失敗したら、元に戻して理由を出す
+    page.route("**/api/pin", lambda r: r.fulfill(status=500, body="boom"))
+    page.locator("#pinlist").get_by_role("button", name="Unpin: 資料0").click()
+    page.get_by_text("元の状態に戻しました").wait_for()
+    assert page.locator("#pinlist .pinrow").count() == 5
+
+
+def test_the_detail_page_pins_and_unpins(e2e):
+    gh, base, page = e2e
+    ready_to_answer(gh)
+    info = {
+        "ok": True,
+        "title": "資料",
+        "source": "PDF",
+        "digest_url": "",
+        "issue_state": "",
+        "pins": [],
+        "summaries": [],
+        "references": [],
+        "explainer": False,
+        "images": False,
+        "usage": None,
+    }
+    page.route("**/api/chat?*", lambda r: r.fulfill(json=info))
+    page.route("**/api/pin", lambda r: r.fulfill(json={"ok": True, "pins": [NAME]}))
+    page.goto(base + "/chat?name=" + quote(NAME))
+    btn = page.locator("#cpin")
+    btn.wait_for()
+    assert btn.inner_text() == "Pin"  # 文言は、押すと起きること
+    btn.click()
+    page.wait_for_function("document.querySelector('#cpin').textContent==='Unpin'")
+    assert btn.get_attribute("aria-pressed") is None and "on" in btn.get_attribute("class").split()
+
+
+def test_an_empty_title_stops_the_confirm_before_anything_is_sent(e2e):
+    """タイトルが空なら、補足のコメントも投稿せずに止める（投稿だけが先に進むと、返事として読まれる）。"""
+    gh, base, page = e2e
+    ready_to_answer(gh)
+    page.goto(base + "/progress")
+    card = page.locator("article.book", has_text=NAME)
+    card.locator(".fchk").first.wait_for()
+    card.locator(".fchk", has_text="実務に使う").locator("input").check()
+    card.locator(".fchk", has_text="3色（注意を積極的に）").locator("input").check()
+    card.locator(".note").fill("補足です")
+    card.locator(".ttl").fill("  ")
+    card.get_by_role("button", name="回答を確定して作業を始める").click()
+    page.wait_for_selector(".pmsg >> text=タイトルが空です")
+    assert gh.comments[gh.open[NAME]] == []
+    assert card.locator(".note").input_value() == "補足です"

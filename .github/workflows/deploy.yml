@@ -1,22 +1,25 @@
 name: Deploy
 
-# main に入ったら、テスト → イメージの build → Cloud Run（サービスと Job）の入れ替え、までを行う。
+# テスト → イメージの build → Cloud Run（サービスと Job）の入れ替え、までを行う。
 # Google Cloud へは、鍵を使わずに入る（Workload Identity Federation。infra/ci.tf）。
 # リポジトリ変数 GCP_PROJECT_ID が無いとき（Google Cloud を使わない人）は、何もしない。
+#
+# 自動のデプロイは止めてある（Cloud Run をほとんど使わず、デプロイのたびに少額の費用がかかるため）。
+# デプロイするときは、Actions の「Run workflow」から。自動に戻すときは、下の push のコメントを外す。
 on:
-  push:
-    branches: [main]
-    # イメージに入るものが変わったときだけ（Dockerfile が COPY するもの）
-    paths:
-      - app/**
-      - docs/**
-      - Dockerfile
-      - .dockerignore
-      - AGENTS.md
-      - CLAUDE.md
-      - CONTRIBUTING.md
-      - README.md
-      - .github/workflows/deploy.yml
+  # push:
+  #   branches: [main]
+  #   # イメージに入るものが変わったときだけ（Dockerfile が COPY するもの）
+  #   paths:
+  #     - app/**
+  #     - docs/**
+  #     - Dockerfile
+  #     - .dockerignore
+  #     - AGENTS.md
+  #     - CLAUDE.md
+  #     - CONTRIBUTING.md
+  #     - README.md
+  #     - .github/workflows/deploy.yml
   workflow_dispatch:
 
 # 同時に 2 つ走らせない。走っているデプロイは、途中で止めない

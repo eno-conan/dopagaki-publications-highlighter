@@ -60,6 +60,12 @@ PAIRS = [
     ("k-video", "k-video-bg", 4.5),
     ("k-text", "k-text-bg", 4.5),
     ("input-line", "surface", 3),
+    # ピン止め（#216）: ピンの帯の上の文字・アイコン、カードのピンのボタン（付いている・付いていない・地色が付いたとき）
+    ("text", "btn-hover", 4.5),
+    ("primary", "accent-bg", 3),
+    ("primary", "surface", 3),
+    ("primary", "subtle", 3),
+    ("text-2", "subtle", 3),
     ("link", "surface", 3),
     ("attn-line", "attn-bg", 3),
 ]

@@ -50,7 +50,7 @@ def test_on_the_cloud_the_issue_is_closed_as_not_planned_and_everything_stored_i
 
 
 def test_locally_the_work_folder_is_moved_not_deleted(env):
-    """ローカルは、元の PDF が作業フォルダにしか無いことがある。消さずに、work-gai/cancelled/ へ移す。"""
+    """ローカルは、元の PDF が作業フォルダにしか無いことがある。消さずに、work-reading/cancelled/ へ移す。"""
     result = web.cancel_book(NAME, env["output"], env["inbox"])
     assert "退避" in result["message"] and len(env["closed"]) == 1
     assert not env["folder"].exists()

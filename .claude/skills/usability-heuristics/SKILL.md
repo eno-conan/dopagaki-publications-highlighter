@@ -92,7 +92,7 @@ description: どぱがきの画面（app/web.py・app/ui/web_pages.py が出す 
 | 中 | 迷う・やり直しが要る・間違いやすい。何度も出会う |
 | 軽い | 分かるが、ひっかかる。言葉・位置・そろえ方 |
 
-6. 直したら、同じ流れをもう一度通す。画面の確認 PDF（`work-gai/ui-tour/ui-tour.pdf`）の差し替えは、指示があるときだけ（AGENTS.md）
+6. 直したら、同じ流れをもう一度通す。画面の確認 PDF（`app-captures/ui-tour.pdf`）の差し替えは、指示があるときだけ（AGENTS.md）
 
 ```
 画面/流れ: ______

@@ -19,7 +19,15 @@ from pathlib import Path
 from apply_highlights import apply_highlights, load_document
 from ingest.contents_page import add_contents_page
 from mark_pdf import write_annotated_copy
-from split_pdf import article_name, article_ranges, excerpt_path, extract_ranges, file_stem, markers_path
+from split_pdf import (
+    article_name,
+    article_ranges,
+    excerpt_path,
+    extract_ranges,
+    file_stem,
+    markers_path,
+    require_approval,
+)
 
 
 @dataclass
@@ -64,6 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     try:
         plan = json.loads(args.plan.read_text(encoding="utf-8"))
+        require_approval(plan)
         base = args.plan.parent / plan["pdf"]
         if not base.is_file():
             raise ValueError(f"元PDF が見つかりません: {base}")

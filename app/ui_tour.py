@@ -1,9 +1,9 @@
 """画面（`web.py`）を Playwright で一通り操作し、各画面のスクリーンショットを1つの PDF にまとめる（見た目の確認用）。
 
-    uv run python ui_tour.py           # ../work-gai/ui-tour/ui-tour.pdf を作る
+    uv run python ui_tour.py           # ../app-captures/ui-tour.pdf を作る
     uv run python ui_tour.py --open    # 作ったあと、PDF を開く
 
-- GitHub にも Claude にもつながない。一時フォルダ（work-gai/ui-tour/sandbox/）の中で、Issue の読み書きと
+- GitHub にも Claude にもつながない。一時フォルダ（work-dev/ui-tour/sandbox/）の中で、Issue の読み書きと
   Claude の起動を、手元の偽物に置き換えて動かす。分割案だけは、本物の `plan_issue.py` で作る
 - PDF は `examples/sample-book/sample-book.pdf`（架空の内容）を使う
 - 流れ: アップロード → 分け方の案を作成中 → 回答待ち（コメント・チェック）→ 質問あり → 作業中 → 中断 → 再開 → 完了
@@ -39,7 +39,8 @@ from ui import memo
 
 ROOT = Path(__file__).resolve().parent.parent
 SAMPLE = ROOT / "examples" / "sample-book" / "sample-book.pdf"
-OUT_DIR = ROOT / "work-gai" / "ui-tour"
+OUT_DIR = ROOT / "app-captures"  # いまの画面のキャプチャ集（コミットする）
+TMP_DIR = ROOT / "work-dev" / "ui-tour"  # 撮る間の作業場所とスクリーンショット（終わったら消す）
 REPO_URL = "https://github.com/example/sample"  # 画面のリンクに出るだけ（開かない）
 # ナビの「こたえる」に件数（数字）が出るまで待つ（読み込み中の回る印が見えているだけでは、撮らない）
 ASK_COUNTED = r"/\d/.test(document.querySelector('#nav-ask-n')?.textContent || '')"
@@ -515,9 +516,9 @@ def run_tour(base: str, gh: FakeGitHub, shots_dir: Path) -> list[tuple[str, Path
         page.wait_for_selector("article.book[data-label='作業中']")
         page.reload()
         page.get_by_role("region", name="作業中", exact=True).wait_for()
-        shot(page, "作業中: 進みのバーと作成中断ボタン")
+        shot(page, "作業中: 進みのバーと作業を中断ボタン")
 
-        stop = card(page).get_by_role("button", name="作成中断")
+        stop = card(page).get_by_role("button", name="作業を中断")
         stop.click()
         shot(page, "中断: 1回目（確認に変わる）", full=False)
         card(page).get_by_role("button", name="もう一度押すと作成を中断します").click()
@@ -651,8 +652,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", type=Path, default=OUT_DIR / "ui-tour.pdf", help="作る PDF")
     p.add_argument("--open", action="store_true", help="作ったあと、PDF を開く")
     args = p.parse_args(argv)
-    gh = setup_sandbox(OUT_DIR / "sandbox")
-    shots_dir = OUT_DIR / "shots"
+    gh = setup_sandbox(TMP_DIR / "sandbox")
+    shots_dir = TMP_DIR / "shots"
     shutil.rmtree(shots_dir, ignore_errors=True)
     shots_dir.mkdir(parents=True)
     srv = serve()
@@ -662,7 +663,7 @@ def main(argv: list[str] | None = None) -> int:
         srv.shutdown()
     args.out.parent.mkdir(parents=True, exist_ok=True)
     make_pdf(shots, args.out)
-    shutil.rmtree(OUT_DIR / "sandbox", ignore_errors=True)  # 残すのは PDF だけ（作業場所とスクリーンショットは消す）
+    shutil.rmtree(TMP_DIR / "sandbox", ignore_errors=True)  # 残すのは PDF だけ（作業場所とスクリーンショットは消す）
     shutil.rmtree(shots_dir, ignore_errors=True)
     print(f"{len(shots)}枚の画面を、{args.out} にまとめました")
     if args.open and sys.platform == "win32":

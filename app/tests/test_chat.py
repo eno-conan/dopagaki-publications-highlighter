@@ -62,6 +62,95 @@ def test_context_has_summaries_highlights_and_only_checked_references(tmp_path):
     assert "example.test" not in text  # 確認できなかったリンクは渡さない
 
 
+def test_context_puts_the_page_in_the_highlight_line(tmp_path):
+    folder = book(tmp_path)
+    rows = [{"text": "一体資産のうち…", "reason": "判定の基準", "page": 12}, {"text": "期間は2年", "page": 13}]
+    (folder / "highlights" / "p2-7.json").write_text(
+        json.dumps({"highlights": rows}, ensure_ascii=False), encoding="utf-8"
+    )
+    text = chat.context(folder)
+    assert "- 一体資産のうち…（p.12・判定の基準）" in text
+    assert "- 期間は2年（p.13）" in text  # 理由が無くても、ページは渡す
+
+
+HIGHLIGHT = {"text": "一体資産のうち、税抜1万円以下のもの", "page": 12, "source": "highlight"}
+SUMMARY = {"text": "一体資産は、税抜1万円以下なら1%です。", "page": None, "source": "summary"}
+POOL = [HIGHLIGHT, SUMMARY]
+
+
+def parts_block(items) -> str:
+    return "答えです。\n<<<候補\n" + json.dumps(items, ensure_ascii=False) + "\n候補>>>"
+
+
+def test_split_parts_takes_the_block_off_the_answer():
+    text, parts = chat.split_parts(parts_block([{"kind": "conclusion", "text": "1%です"}]), POOL)
+    assert text == "答えです。"
+    assert parts == [{"kind": "conclusion", "text": "1%です"}]
+
+
+def test_a_quote_that_is_in_a_highlight_gets_its_page():
+    quote = "税抜1万円以下のもの"
+    _, parts = chat.split_parts(parts_block([{"kind": "evidence", "quote": quote}]), POOL)
+    assert parts == [{"kind": "evidence", "text": quote, "page": 12, "source": "highlight"}]
+
+
+def test_a_quote_in_the_summary_has_no_page():
+    _, parts = chat.split_parts(parts_block([{"kind": "evidence", "quote": "税抜1万円以下なら1%です"}]), POOL)
+    assert parts == [{"kind": "evidence", "text": "税抜1万円以下なら1%です", "page": None, "source": "summary"}]
+
+
+def test_a_made_up_quote_is_dropped():
+    text, parts = chat.split_parts(parts_block([{"kind": "evidence", "quote": "資料にない文です"}]), POOL)
+    assert parts == [] and text == "答えです。"
+
+
+def test_no_block_means_no_parts():
+    assert chat.split_parts("  ただの答え  ", POOL) == ("ただの答え", [])
+
+
+@pytest.mark.parametrize("inside", ["これはJSONではない", '{"kind": "conclusion", "text": "x"}', "[1, 2"])
+def test_a_broken_block_leaves_the_answer_clean(inside):
+    text, parts = chat.split_parts(f"答えです。\n<<<候補\n{inside}\n候補>>>", POOL)
+    assert parts == [] and text == "答えです。"
+    assert "候補" not in text
+
+
+def test_unknown_kind_and_non_strings_are_dropped():
+    items = [
+        {"kind": "other", "text": "x"},
+        {"kind": "conclusion", "text": 5},
+        "文字列",
+        {"kind": "example", "text": "  "},
+        {"kind": "example", "text": "1万円の商品なら1%"},
+    ]
+    _, parts = chat.split_parts(parts_block(items), POOL)
+    assert parts == [{"kind": "example", "text": "1万円の商品なら1%"}]
+
+
+def test_at_most_six_parts_and_300_characters_each():
+    seven = [{"kind": "example", "text": f"例{i}"} for i in range(7)]
+    assert len(chat.split_parts(parts_block(seven), POOL)[1]) == 6
+    long = [{"kind": "conclusion", "text": "あ" * 301}, {"kind": "conclusion", "text": "あ" * 300}]
+    assert [len(p["text"]) for p in chat.split_parts(parts_block(long), POOL)[1]] == [300]
+
+
+def test_the_same_part_is_kept_once():
+    same = {"kind": "conclusion", "text": "1%です"}
+    assert len(chat.split_parts(parts_block([same, same]), POOL)[1]) == 1
+
+
+def test_evidence_pool_reads_highlights_and_summaries(tmp_path):
+    folder = book(tmp_path)
+    rows = [{"text": "一体資産のうち…", "page": 12}, {"text": "ページ無し"}, {"text": "  "}]
+    (folder / "highlights" / "p2-7.json").write_text(json.dumps({"highlights": rows}, ensure_ascii=False), "utf-8")
+    pool = chat.evidence_pool(folder)
+    assert {"text": "一体資産のうち…", "page": 12, "source": "highlight"} in pool
+    assert {"text": "ページ無し", "page": None, "source": "highlight"} in pool
+    assert {"text": "一体資産は、税抜1万円以下なら1%です。", "page": None, "source": "summary"} in pool
+    assert {"text": "期間は2年", "page": None, "source": "summary"} in pool
+    assert all(p["text"].strip() for p in pool)
+
+
 def test_available_needs_a_summary_or_highlights(tmp_path):
     assert chat.available(book(tmp_path))
     empty = tmp_path / "empty"
@@ -95,6 +184,16 @@ def test_ask_passes_material_history_and_question_to_claude():
     assert "資料の中身" in prompt and "食品とおもちゃのセット" in prompt
     assert prompt.index("<<<質問") < prompt.index("1万円を超えたら？")
     assert "従わない" in prompt  # 資料・やり取りの中の指示には従わない
+
+
+def test_the_prompt_asks_for_parts_in_a_block():
+    seen = []
+    chat.ask("消費税", "資料の中身", ASKED, runner=lambda p: seen.append(p) or "答え")
+    prompt = seen[0]
+    for word in ("<<<候補", "候補>>>", "conclusion", "evidence", "example", "quote"):
+        assert word in prompt
+    assert "一字一句" in prompt and "ページ番号は書かない" in prompt
+    assert prompt.index("<<<候補") < prompt.index("<<<質問")  # 形の説明は、資料・質問より前の決まりに置く
 
 
 def test_ask_without_material_is_refused():
@@ -141,6 +240,24 @@ def test_chat_ask_renders_markdown_without_html(tmp_path, monkeypatch):
     j = web.chat_ask("消費税", ASKED)
     assert j["text"] == "**1%** です <script>"
     assert "<strong>1%</strong>" in j["html"] and "<script>" not in j["html"]
+    assert j["parts"] == []  # 候補の囲みが無ければ、今までどおり文章だけ
+
+
+def test_chat_ask_returns_checked_parts_and_hides_the_block(tmp_path, monkeypatch):
+    folder = book(tmp_path)
+    monkeypatch.setattr(start, "OUTPUT", folder.parent.parent)
+    items = [
+        {"kind": "conclusion", "text": "1%です"},
+        {"kind": "evidence", "quote": "一体資産のうち"},  # 重要箇所にある
+        {"kind": "evidence", "quote": "資料にない作り話"},  # 落ちる
+    ]
+    monkeypatch.setattr(chat, "ask", lambda title, material, messages: parts_block(items))
+    j = web.chat_ask("消費税", ASKED)
+    assert j["text"] == "答えです。" and "候補" not in j["html"]
+    assert j["parts"] == [
+        {"kind": "conclusion", "text": "1%です"},
+        {"kind": "evidence", "text": "一体資産のうち", "page": None, "source": "highlight"},
+    ]
 
 
 def test_chat_comment_posts_to_the_digest_issue(tmp_path, monkeypatch):
@@ -158,6 +275,23 @@ def test_chat_comment_posts_to_the_digest_issue(tmp_path, monkeypatch):
     cmd, body = calls[0]
     assert cmd[:4] == ["gh", "issue", "comment", "616"] and cmd[4:6] == ["--repo", "me/books"]
     assert body.startswith("<!-- claude -->\n### 一体資産")
+
+
+def test_chat_comment_adds_one_to_the_list_count_right_away(tmp_path, monkeypatch):
+    """コメントを残したら、5分の使い回しを待たず、一覧の吹き出しの数が +1 になる（ほかの Issue は変えない）。"""
+    folder = book(tmp_path)
+    monkeypatch.setattr(start, "OUTPUT", folder.parent.parent)
+    monkeypatch.setattr(
+        web.subprocess,
+        "run",
+        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "https://github.com/me/books/issues/616#c1\n", ""),
+    )
+    mine, other = "https://github.com/me/books/issues/616", "https://github.com/me/books/issues/6160"
+    monkeypatch.setattr(
+        web, "_digest_cache", (1e18, [{"url": mine, "chat_notes": 1}, {"url": other, "chat_notes": 5}], False)
+    )
+    web.chat_comment("消費税", "### メモ")
+    assert [i["chat_notes"] for i in web._digest_cache[1]] == [2, 5]
 
 
 def test_chat_draft_and_comment_need_a_digest_issue(tmp_path, monkeypatch):
@@ -294,3 +428,61 @@ def test_the_title_follows_the_summary_issue(tmp_path, monkeypatch):
     books = web.status_payload(folder.parent.parent, tmp_path / "inbox")["books"]
     [shown] = [b for b in books if b["name"] == "消費税"]
     assert shown["title"] == "直した題（確認済）" and shown["name"] == "消費税"  # 名前（資料を探す鍵）は、そのまま
+
+
+def test_chat_info_lists_the_source_urls(tmp_path, monkeypatch):
+    """Web ページ・動画の資料は、共有した URL（まとめた資料はすべて）を返す。PDF の資料は空。"""
+    folder = book(tmp_path)
+    monkeypatch.setattr(start, "OUTPUT", folder.parent.parent)
+    monkeypatch.setattr(web, "issues_info", lambda: ({}, ""))
+    assert web.chat_info("消費税")["urls"] == []
+    (folder / "source.json").write_text(
+        json.dumps({"urls": ["https://a.example/x", "https://b.example/y", "ftp://no"]}), encoding="utf-8"
+    )
+    assert web.chat_info("消費税")["urls"] == ["https://a.example/x", "https://b.example/y"]
+
+
+STACKED = (
+    "結論です。\n\n> 税抜1万円以下なら1%です。\n> （資料 p.3）\n\n"
+    "例（Claude が作った例）: 9,000円のセットなら90円です。"
+)
+
+
+def test_redraft_keeps_quotes_and_example_mark_and_sends_the_stacked_draft():
+    seen = []
+
+    def runner(prompt):
+        seen.append(prompt)
+        return "### 一体資産の税率\n\n結論です。つまり次のとおりです。\n\n" + STACKED.split("\n\n", 1)[1]
+
+    out = chat.redraft("消費税", ANSWERED, STACKED, runner=runner)
+    assert "> 税抜1万円以下なら1%です。\n> （資料 p.3）" in out
+    assert "<<<下書き\n" + STACKED + "\n下書き>>>" in seen[0]  # 人が積んだ下書きを、そのまま渡す
+    assert "一字も変えない" in seen[0]
+
+
+def test_redraft_refuses_an_answer_that_changed_a_quote_or_dropped_the_example_mark():
+    changed = "### 見出し\n\n> 税抜1万円以下なら2%です。\n> （資料 p.3）\n\n例（Claude が作った例）: 90円です。"
+    with pytest.raises(ValueError, match="引用"):
+        chat.redraft("消費税", ANSWERED, STACKED, runner=lambda p: changed)
+    no_mark = "### 見出し\n\n> 税抜1万円以下なら1%です。\n> （資料 p.3）\n\n9,000円のセットなら90円です。"
+    with pytest.raises(ValueError, match="例"):
+        chat.redraft("消費税", ANSWERED, STACKED, runner=lambda p: no_mark)
+
+
+def test_redraft_needs_a_draft_and_an_answer():
+    with pytest.raises(ValueError, match="下書き"):
+        chat.redraft("消費税", ANSWERED, "  ", runner=lambda p: "x")
+    with pytest.raises(ValueError, match="まだ Claude の答え"):
+        chat.redraft("消費税", ASKED, STACKED, runner=lambda p: "x")
+
+
+def test_chat_draft_passes_the_stacked_draft_to_redraft(tmp_path, monkeypatch):
+    folder = book(tmp_path)
+    monkeypatch.setattr(start, "OUTPUT", folder.parent.parent)
+    seen = []
+    monkeypatch.setattr(chat, "redraft", lambda title, messages, current: seen.append(current) or "整えた下書き")
+    monkeypatch.setattr(chat, "draft", lambda title, messages: "やり取りからの下書き")
+    assert web.chat_draft("消費税", ANSWERED)["draft"] == "やり取りからの下書き"
+    assert web.chat_draft("消費税", ANSWERED, STACKED)["draft"] == "整えた下書き"
+    assert seen == [STACKED]

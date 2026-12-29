@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import email.message
+import http.client
 import json
 from pathlib import Path
 
@@ -346,3 +348,77 @@ def test_load_refs_rejects_a_date_that_is_not_year_and_month(tmp_path, value):
 )
 def test_classify_reads_only_visible_text(body, status):
     assert cl.classify(200, "https://example.com/a", body).status == status
+
+
+class _Response:
+    status = 200
+    url = "https://a.example/"
+
+    def __init__(self, charset="utf-8", error=None):
+        self.headers = email.message.Message()
+        self.headers["Content-Type"] = f"text/html; charset={charset}"
+        self.error = error
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self, limit):
+        if self.error:
+            raise self.error
+        return "<title>本文</title>".encode()
+
+
+def test_fetch_reads_a_page_that_names_an_unknown_charset(monkeypatch):
+    monkeypatch.setattr(cl.urllib.request, "urlopen", lambda *a, **k: _Response(charset="utf8mb4"))
+    assert cl.fetch("https://a.example/").status == "ok"
+
+
+def test_fetch_reports_a_response_cut_off_midway_as_an_error(monkeypatch):
+    cut = _Response(error=http.client.IncompleteRead(b""))
+    monkeypatch.setattr(cl.urllib.request, "urlopen", lambda *a, **k: cut)
+    assert cl.fetch("https://a.example/").status == "error"
+
+
+def closing_run(tmp_path, monkeypatch, *, reading=None, refs=True, highlights=True):
+    """対象1記事の資料で pipeline を流し、`gh issue close` を呼んだかを返す。"""
+    import pipeline
+
+    plan = tmp_path / "articles.json"
+    article = {"id": "p1-9", "title": "章", "first": 1, "last": 9, "target": True}
+    plan.write_text(json.dumps({"pdf": "book.pdf", "articles": [article]}), encoding="utf-8")
+    (tmp_path / "book.pdf").write_bytes(b"%PDF-")
+    if reading:
+        (tmp_path / "reading.json").write_text(json.dumps(reading), encoding="utf-8")
+    for folder, wanted in (("references", refs), ("highlights", highlights)):
+        if wanted:
+            (tmp_path / folder).mkdir()
+            (tmp_path / folder / "p1-9.json").write_text("{}", encoding="utf-8")
+    closed = []
+    monkeypatch.setattr(pipeline.subprocess, "run", lambda cmd, **k: closed.append(cmd))
+    monkeypatch.setattr(pipeline.repo_guard, "require_private", lambda *a, **k: None)
+    monkeypatch.setattr(pipeline.reference_domains, "run", lambda: None)
+    monkeypatch.setattr(pipeline.records_table, "main", lambda argv: 0)
+    monkeypatch.setattr(pipeline.start, "clean_scratch", lambda name: False)
+    monkeypatch.setattr(pipeline.check_links, "main", lambda argv: 0)
+    monkeypatch.setattr(pipeline.post_references, "main", lambda argv: 0)
+    monkeypatch.setattr(pipeline.build_issue, "main", lambda argv: 0)
+    digest = pipeline.digest
+    monkeypatch.setattr(digest, "ensure", lambda *a, **k: digest.Digest(8, None))
+    monkeypatch.setattr(digest, "saved_keywords", lambda folder: ["a", "b"])
+    monkeypatch.setattr(digest, "saved_essentials", lambda folder: ["c"])
+    pipeline.main(["--plan", str(plan), "--issue", "7", "--close", "--label", "x"])
+    return closed == [["gh", "issue", "close", "7"]]
+
+
+def test_pipeline_keeps_the_issue_open_while_a_target_has_no_highlights(tmp_path, monkeypatch, capsys):
+    assert not closing_run(tmp_path, monkeypatch, highlights=False)
+    assert "p1-9: 重要箇所（highlights/p1-9.json）がまだありません" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("refs", [True, False])
+def test_pipeline_keeps_the_pdf_until_there_are_references(tmp_path, monkeypatch, refs):
+    closing_run(tmp_path, monkeypatch, reading={"output": "issue"}, refs=refs)
+    assert (tmp_path / "book.pdf").exists() is not refs

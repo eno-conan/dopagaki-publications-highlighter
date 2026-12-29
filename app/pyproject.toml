@@ -12,7 +12,9 @@ dependencies = [
 [dependency-groups]
 dev = [
     "axe-playwright-python>=0.1.10",
+    "hypothesis>=6.177.1",
     "pytest>=9.1.1",
+    "pytest-xdist>=3.9.0",
     "ruff>=0.16.3",
 ]
 
@@ -25,7 +27,17 @@ target-version = "py311"
 line-length = 120
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM"]
+# 後ろの7つは、アンチパターン（広すぎる except・握りつぶし・shell=True・check= の無い subprocess.run・
+# 分岐の多すぎる関数・消し忘れのデバッガ）と、import の向き（TID251）を止める
+select = ["E", "F", "I", "UP", "B", "SIM", "BLE001", "S110", "S602", "PLW1510", "C901", "T100", "TID251"]
+
+# 画面のサーバー（web.py）は、ほかのコードから使わない。core/ の禁止先は core/ruff.toml
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"web".msg = "web は画面のサーバー。共通の処理は core/ などに移して使う"
+
+[tool.ruff.lint.per-file-ignores]
+"ui_tour.py" = ["TID251"] # 画面を撮るので、サーバーを起動する
+"tests/**" = ["TID251"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

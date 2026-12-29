@@ -47,7 +47,7 @@ def _texts(row: dict) -> list[str]:
     return out
 
 
-def read(path: Path) -> dict | None:
+def read(path: Path) -> dict | None:  # noqa: C901
     """会話1つを、検索用の形にする。対象外（自動処理・本文なし）は None。"""
     custom = ai = updated = ""
     parts: list[tuple[str, str]] = []

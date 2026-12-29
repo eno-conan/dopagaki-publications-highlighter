@@ -120,3 +120,45 @@ def test_pipes_without_a_proper_header_row_stay_a_paragraph(text):
 def test_indented_items_nest_and_numbering_continues():
     assert md.render("1. A\n    - a\n    - b\n2. B") == "<ol><li>A<ul><li>a</li><li>b</li></ul></li><li>B</li></ol>"
     assert md.render("2. B") == '<ol start="2"><li>B</li></ol>'
+
+
+def test_details_becomes_a_native_fold_with_rendered_body():
+    html = md.render("<details>\n<summary>くわしく **見る**</summary>\n\n- 一つ目\n- 二つ目\n\n</details>")
+    assert html.startswith('<details class="mfold"><summary>くわしく <strong>見る</strong></summary>')
+    assert "<ul><li>一つ目</li><li>二つ目</li></ul>" in html and html.endswith("</details>")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "<details>\n本文だけ\n</details>",  # summary が無い
+        "<details>\n<summary>題</summary>\n本文",  # 閉じていない
+        "<details open onclick=x>\n<summary>題</summary>\n本文\n</details>",  # 属性つきは通さない
+    ],
+)
+def test_malformed_details_stays_plain_text(text):
+    html = md.render(text)
+    assert "<details" not in html and "&lt;details" in html
+
+
+def test_html_inside_details_is_still_escaped():
+    html = md.render("<details>\n<summary><b>題</b></summary>\n\n<script>x</script>\n\n</details>")
+    assert "<b>" not in html and "<script" not in html
+
+
+def test_fenced_code_is_shown_as_is():
+    html = md.render("前\n```python\ndef f():\n\n    return '**x**' < 1\n# not a heading\n```\n後")
+    assert html == (
+        '<p>前</p><pre class="mcode" role="region" aria-label="コード" tabindex="0"><code>'
+        "def f():\n\n    return '**x**' &lt; 1\n# not a heading</code></pre><p>後</p>"
+    )
+
+
+def test_a_longer_fence_can_hold_a_shorter_one_and_an_unclosed_fence_runs_to_the_end():
+    assert "<code>```\na\n```</code>" in md.render("````\n```\na\n```\n````")
+    assert md.render("~~~\na\n- b").endswith("<code>a\n- b</code></pre>")
+
+
+def test_a_fence_inside_details_does_not_end_the_fold():
+    html = md.render("<details>\n<summary>例</summary>\n\n```html\n</details>\n```\n\n</details>")
+    assert html.count("<details") == 1 and "&lt;/details&gt;" in html and html.endswith("</details>")

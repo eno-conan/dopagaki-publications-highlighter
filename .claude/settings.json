@@ -16,12 +16,38 @@
       "WebFetch(domain:arxiv.org)",
       "WebFetch(domain:www.anthropic.com)"
     ],
+    "ask": [
+      "Bash(terraform apply*)",
+      "Bash(terraform destroy*)",
+      "Bash(gcloud run deploy *)",
+      "Bash(gcloud run services update *)",
+      "Bash(gcloud run jobs update *)",
+      "Bash(gcloud projects delete *)",
+      "Bash(docker push *)"
+    ],
     "deny": [
       "Bash(git push --force*)",
       "Bash(git push -f*)",
       "Bash(git reset --hard*)",
       "Bash(git clean*)",
-      "Bash(rm -rf*)"
+      "Bash(rm -rf*)",
+      "Bash(git push *--force*)",
+      "Bash(git push * -f)",
+      "Bash(git push * -f *)",
+      "Bash(git checkout -- .)",
+      "Bash(git checkout .)",
+      "Bash(git restore .)",
+      "Bash(git stash drop*)",
+      "Bash(git stash clear*)",
+      "Bash(git branch -D *)",
+      "Read(.env)",
+      "Read(.env.*)",
+      "Read(**/*.tfvars)",
+      "Read(**/*.pem)",
+      "Edit(/.claude/settings.json)",
+      "Edit(/.claude/hooks/**)",
+      "Edit(/.githooks/**)",
+      "Edit(/.github/workflows/**)"
     ]
   },
   "hooks": {
@@ -32,6 +58,17 @@
           {
             "type": "command",
             "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/ruff_format.py\""
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/stop_check.py\"",
+            "timeout": 600
           }
         ]
       }

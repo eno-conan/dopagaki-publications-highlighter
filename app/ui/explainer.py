@@ -1,6 +1,6 @@
 """資料を土台に理解を広げる動画（#139）。台本（JSON）を作る・確かめる・時間を割り当てる。
 
-画面（`web.py` の `/api/explainer…`）が使う。描画は `explainer_render.py`。基準は `.claude/skills/explainer-video/SKILL.md`。
+画面（`web.py` の `/api/explainer…`）が使う。描画は `explainer_render.py`。基準は `.claude/skills/material-video/SKILL.md`。
 
 - 材料は、資料の要約・重要箇所・確認済みの参考文献（`chat.context`）。PDF の本文は読み直さない
 - Claude（`claude -p`）には、ツールを一切許可せず、台本（場面と吹き出しの文）だけを JSON で返させる。時間は返させない
@@ -74,7 +74,7 @@ def _items(v: object, what: str, max_items: int = MAX_ITEMS) -> list[str]:
     return [_text(x, MAX_ITEM, what) for x in v]
 
 
-def _scene(raw: object) -> dict:
+def _scene(raw: object) -> dict:  # noqa: C901
     if not isinstance(raw, dict) or raw.get("type") not in SCENE_TYPES:
         raise ValueError("台本の場面の形式が正しくありません")
     kind = raw["type"]

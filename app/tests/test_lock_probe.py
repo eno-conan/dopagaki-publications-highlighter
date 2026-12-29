@@ -93,4 +93,4 @@ def test_collect_reads_bucket_with_two_calls(monkeypatch, tmp_path):
     monkeypatch.setattr(lock_probe, "ROOT", tmp_path)
     assert lock_probe.collect("proj", "bkt", "run1", {}, keep=True) == 0
     assert [c[1] for c in calls] == ["cat"] * 4
-    assert (tmp_path / "work-gai" / "lockprobe" / "run1.json").is_file()
+    assert (tmp_path / "work-dev" / "lockprobe" / "run1.json").is_file()

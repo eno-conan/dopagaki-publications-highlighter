@@ -13,7 +13,7 @@
    「サマリーIssueのみ」では 1 の PDF も作らない
 4. `post_references.py --refs-dir --sync`: 確認できたリンクだけを、全章をまとめて、重複を除いて、Issue の最後に
    1つのコメントとして投稿する（すでにあれば、最後に置き直す）
-5. （`--close` で Issue を閉じたとき）その本・号の一時フォルダ `work-gai/<名前>/` を消す
+5. （`--close` で Issue を閉じたとき）その本・号の一時フォルダ `work-reading/<名前>/` を消す
 6. `records_table.py`: 実績の表（`docs/records.md`）を、`output/` の JSON から作り直す（コンテナでは行わない）
 
 どこかで失敗しても、あとの手順は続ける。最後に、人が見るべきこと（マーカーの未適用、載せられなかったリンク）をまとめて表示する。
@@ -29,12 +29,15 @@ from pathlib import Path
 
 import build_issue
 import check_links
+import continuation
 import digest
 import post_references
 import post_summaries
 import records_table
 import reference_domains
+import split_pdf
 import start
+import translation
 from core import layout, live, repo_guard
 
 
@@ -59,6 +62,17 @@ def delete_pdfs(folder: Path) -> int:
     return gone
 
 
+def missing_highlights(plan_path: Path) -> list[tuple[str, str]]:
+    """重要箇所がまだ無い、対象の記事の (ID, ファイル)。articles.json が無ければ空（ほかの手順がエラーにする）。"""
+    if not plan_path.is_file():
+        return []
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    found = [
+        (a["id"], a.get("highlights") or f"highlights/{a['id']}.json") for a in plan["articles"] if a.get("target")
+    ]
+    return [(i, name) for i, name in found if not (plan_path.parent / name).is_file()]
+
+
 def output_kind(plan_path: Path) -> str:
     """読み方の「仕上がり」。pdf（既定）・issue（サマリー Issue のみ）・both。"""
     reading = plan_path.parent / "reading.json"
@@ -68,7 +82,7 @@ def output_kind(plan_path: Path) -> str:
     return kind if kind in ("pdf", "issue", "both") else "pdf"
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:  # noqa: C901
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     p = argparse.ArgumentParser(description="切り出し・ハイライト・リンク確認・コメント投稿を、続けて行う")
@@ -94,6 +108,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"エラー: {e}", file=sys.stderr)
             return 1
 
+    try:  # 「サマリーIssueのみ」は build_issue を呼ばず、未承認でも投稿まで進むので、最初に確かめる
+        if args.plan.is_file():  # 無いときは、このあとの処理がエラーにする
+            split_pdf.require_approval(json.loads(args.plan.read_text(encoding="utf-8")))
+    except (ValueError, OSError) as e:
+        print(f"エラー: {e}", file=sys.stderr)
+        return 1
+
     kind = output_kind(args.plan)
     post_issue = args.issue  # 参考文献・要約の投稿先。サマリー Issue があれば、そちら
     post_repo: str | None = None  # サマリー Issue のリポジトリ（owner/name）。読み方の Issue と同じ場所なら None
@@ -105,6 +126,9 @@ def main(argv: list[str] | None = None) -> int:
         print("== 1. 切り出し・ハイライト")
         if build_issue.main(["--plan", str(args.plan)]) != 0:
             todo.append("ハイライトの未適用か、エラーがあります（上の表示を見てください）")
+            failed = True
+        for article_id, name in missing_highlights(args.plan):  # build_issue は、未選定を失敗にしない
+            todo.append(f"{article_id}: 重要箇所（{name}）がまだありません")
             failed = True
     if kind != "pdf" and args.issue is not None:
         try:
@@ -131,11 +155,14 @@ def main(argv: list[str] | None = None) -> int:
                 failed = True
             if not made.link_posted:
                 todo.append(f"読み方の Issue #{args.issue} に、サマリー Issue の URL を書けませんでした")
+            continuation.attach_question(args.plan.parent, args.issue)  # 前回、親につなげなかったときのやり直し
         except (OSError, ValueError, json.JSONDecodeError, subprocess.SubprocessError) as e:
             todo.append(f"サマリー Issue を作れませんでした（またはラベルを付けられませんでした）: {e}")
             failed = True
             post_issue = None
 
+    for left in continuation.pending(args.plan.parent):  # 続きの資料: 親のサブ Issue にできなかったもの（止めない）
+        todo.append(f"{left}を、続きの元のサブ Issue にできませんでした（GitHub で、親を付けてください）")
     refs = sorted((args.plan.parent / "references").glob("*.json"))
     print(f"\n== 2. 参考リンクの確認（{len(refs)}ファイル）")
     for path in refs:
@@ -164,6 +191,10 @@ def main(argv: list[str] | None = None) -> int:
                 todo.append(f"{path.name}: 要約を投稿できませんでした")
                 failed = True
 
+    for problem in translation.problems(args.plan):  # 全文の和訳（「よむ」だけに出す。Issue には載せない）
+        todo.append(problem)
+        failed = True
+
     # 参考文献は、要約のあと、最後に1つのコメントにする（全章をまとめて、重複を除く）
     print("\n== 4. 参考文献の投稿（全章をまとめて、重複を除き、Issue の最後に置く）")
     if post_issue is None:
@@ -175,7 +206,7 @@ def main(argv: list[str] | None = None) -> int:
             todo.append("参考文献を投稿できませんでした")
             failed = True
 
-    if kind == "issue" and not failed and post_issue is not None:
+    if kind == "issue" and not failed and post_issue is not None and refs:  # 消すと戻せないので、そろってから
         gone = delete_pdfs(args.plan.parent)
         if gone:
             print(f"\n仕上がりが「サマリーIssueのみ」なので、PDF {gone} 件を消しました")
@@ -189,7 +220,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"\n#{args.issue} を閉じました（マーカーと参考文献の作業が終わったため）")
             name = args.plan.resolve().parent.name
             if start.clean_scratch(name):
-                print(f"一時フォルダ work-gai/{name}/ を消しました")
+                print(f"一時フォルダ work-reading/{name}/ を消しました")
 
     if not repo_guard.is_remote():  # コンテナには git の作業コピーが無いので、実績の表は更新しない
         try:

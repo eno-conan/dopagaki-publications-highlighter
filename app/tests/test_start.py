@@ -68,8 +68,8 @@ def test_watch_command_quotes_paths_with_japanese_and_spaces():
     assert 'watch.py --plan "C:' in text and "--issue 20" in text and text.endswith("& pause")
 
 
-def test_clean_scratch_removes_only_the_book_folder_inside_work_gai(tmp_path, monkeypatch):
-    work = tmp_path / "work-gai"
+def test_clean_scratch_removes_only_the_book_folder_inside_work_reading(tmp_path, monkeypatch):
+    work = tmp_path / "work-reading"
     (work / "号" / "sub").mkdir(parents=True)
     (work / "号" / "sub" / "p1.txt").write_text("x", encoding="utf-8")
     (work / "別の号").mkdir()
@@ -79,7 +79,7 @@ def test_clean_scratch_removes_only_the_book_folder_inside_work_gai(tmp_path, mo
     assert not start.clean_scratch("号")  # もう無い
     assert (
         not start.clean_scratch("") and not start.clean_scratch("..") and work.is_dir()
-    )  # work-gai/ そのものや外は消さない
+    )  # work-reading/ そのものや外は消さない
 
 
 def test_prompts_point_to_the_per_book_scratch_folder(tmp_path):
@@ -87,9 +87,9 @@ def test_prompts_point_to_the_per_book_scratch_folder(tmp_path):
 
     plan = tmp_path / "output" / "pdf" / "号" / "articles.json"
     plan.parent.mkdir(parents=True)
-    assert "`work-gai/号/`" in watch.build_prompt(plan, 5, 5, tmp_path)
-    assert "`work-gai/号/`" in watch.build_change_prompt(plan, 5, 5, tmp_path)
-    assert "`work-gai/本/`" in start.PLAN_PROMPT.format(stem="本", kind="pdf")
+    assert "`work-reading/号/`" in watch.build_prompt(plan, 5, 5, tmp_path)
+    assert "`work-reading/号/`" in watch.build_change_prompt(plan, 5, 5, tmp_path)
+    assert "`work-reading/本/`" in start.PLAN_PROMPT.format(stem="本", kind="pdf")
 
 
 def test_move_file_across_mounts_copies_only_the_content(tmp_path, monkeypatch):
@@ -243,6 +243,13 @@ def test_the_planning_mark_exists_only_while_claude_runs(dispatch):
     dispatch["on_wait"].append(lambda: seen.append((mark.exists(), stale.exists())))
     assert start.main(["--no-watch"]) == 0
     assert seen == [(True, False)] and not mark.exists()
+
+
+def test_the_pending_mark_stays_when_claude_ends_without_an_issue(dispatch):
+    """Issue を作れずに終わったことを、取り込みが終わったあとも分かるようにする。消すのは ask_issue.py だけ。"""
+    dispatch["put"]("a")
+    assert start.main(["--no-watch"]) == 0
+    assert (dispatch["folder"]("a") / "claude-plan-pending").exists()
 
 
 def test_a_pdf_cancelled_just_before_it_is_taken_is_not_an_error(dispatch, monkeypatch):

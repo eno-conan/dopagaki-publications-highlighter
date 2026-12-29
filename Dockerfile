@@ -47,7 +47,7 @@ COPY --chown=app:app AGENTS.md CLAUDE.md CONTRIBUTING.md README.md ./
 COPY --chown=app:app docs/ docs/
 
 # 作業フォルダ。Cloud Run では、GCS をここにマウントして上書きする
-RUN mkdir -p inbox output work-gai
+RUN mkdir -p inbox output work-reading work-dev
 
 # Cloud Run は PORT を渡す。画面の待ち受け先は、このあと web.py 側で環境変数から読めるようにする
 ENV PORT=8080

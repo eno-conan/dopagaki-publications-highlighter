@@ -18,7 +18,7 @@ from pathlib import Path
 
 from core import repo_guard
 
-SIGNAL = Path(__file__).resolve().parents[2] / "work-gai" / ".changed"
+SIGNAL = Path(__file__).resolve().parents[2] / "work-reading" / ".changed"
 WATCH_SECONDS = 1.0  # 目印の更新を確かめる間隔（ファイルの更新時刻を見るだけ）
 MAX_CLIENTS = 20  # つながっている画面の上限（開きっぱなしのタブが溜まって、スレッドが尽きないように）
 

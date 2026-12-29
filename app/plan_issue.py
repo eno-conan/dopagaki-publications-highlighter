@@ -219,7 +219,7 @@ HEADING_SIZE_RATIO = 1.2  # 本文の字の大きさのこれ以上なら、見�
 HEADING_MAX_CHARS = 60  # 見出しの長さの上限（これを超える行は文章とみなす）
 
 
-def infer_headings_by_size(doc: pymupdf.Document) -> list[tuple[str, int]]:
+def infer_headings_by_size(doc: pymupdf.Document) -> list[tuple[str, int]]:  # noqa: C901
     """「第N章」の形でない小見出しを、字の大きさから探して (タイトル, 開始ページ) にする。
 
     本文でいちばん多い字の大きさより大きく、短い行を見出しの候補にする。ページ上部に毎ページ出る柱や、
@@ -298,28 +298,85 @@ def web_headings(doc: pymupdf.Document) -> list[tuple[int, int, str]]:
     return [(page, 1, title) for title, page in found]
 
 
-def web_articles(doc: pymupdf.Document, title: str) -> list[Article]:
-    """Web ページの分け方。10ページ以下は1記事。超えるときは、5ページ以上ごとに、区切りのいい見出しで切る。
+WEB_CHROME_TITLE = "本文でない部分"  # SKIP_WORDS に入れてある（is_matter が拾う）
+# Web ページの下の方に出る、本文でない部分の見出し。
+# 書籍の章名には使わない（「Cookie」の章があるため）ので、SKIP_WORDS とは分ける
+WEB_CHROME_WORDS = (
+    "サイドバー", "フッター", "関連記事", "求人", "メニュー", "Cookie", "Sidebar", "Footer", "Related articles",
+    "Careers", "Newsletter",
+)  # fmt: skip
 
-    切る場所は、5ページ目から5ページの間にある、いちばん上の階層の見出し（無ければ、その先の最初の見出し）。
-    残りが5ページ未満になる場所では切らない（直前の区切りに含める）。
+
+def web_matter_start(heads: list[tuple[int, int, str]], first: int, last: int) -> tuple[int, str] | None:
+    """区間 first〜last の中で、本文でない部分・付録が始まるページと題。
+
+    最初のページの見出しは、本文の前なので数えない。
     """
-    heads = web_headings(doc) if doc.page_count > WEB_WHOLE_PAGES else []
-    starts = [1]
+    for page, _level, title in heads:
+        if not first < page <= last:
+            continue
+        if any(w.lower() in title.lower() for w in WEB_CHROME_WORDS):
+            return page, WEB_CHROME_TITLE
+        if is_matter_title(title):
+            return page, title
+    return None
+
+
+def web_split_starts(heads: list[tuple[int, int, str]], first: int, last: int) -> list[int]:
+    """本文 first〜last の区切りのページ。
+
+    10ページ以下は分けない。超えるときは、5ページ以上ごとに、いちばん上の階層の見出しで切る。
+    """
+    starts = [first]
+    if last - first + 1 <= WEB_WHOLE_PAGES:
+        return starts
     while True:
         low = starts[-1] + WEB_MIN_PAGES
-        rest = [h for h in heads if low <= h[0] <= doc.page_count - WEB_MIN_PAGES + 1]
+        rest = [h for h in heads if low <= h[0] <= last - WEB_MIN_PAGES + 1]
         if not rest:
-            break
+            return starts
         near = [h for h in rest if h[0] < low + WEB_MIN_PAGES] or rest[:1]
         starts.append(min(near, key=lambda h: (h[1], h[0]))[0])
+
+
+def web_url_starts(folder: Path) -> list[int]:
+    """URL が複数のとき、各 URL の最初のページ（source.json の starts）。無ければ空。"""
+    try:
+        starts = json.loads((folder / "source.json").read_text(encoding="utf-8")).get("starts")
+    except (OSError, ValueError):
+        return []
+    return [p for p in starts if isinstance(p, int)] if isinstance(starts, list) else []
+
+
+def web_articles(doc: pymupdf.Document, title: str, url_starts: list[int] | None = None) -> list[Article]:
+    """Web ページの分け方（#187）。
+
+    - URL が複数のとき（url_starts は、各 URL の最初のページ）は、ページ数に関わらず、境目で必ず区切る
+    - 本文でない部分（サイドバー・フッターなど）と付録・脚注・著者紹介は、その見出しから区間の終わりまでを別の記事にする
+      （is_matter になる。対象外は提案だけで、決めるのは人）。ページ数には数えない
+    - 本文が10ページ以下なら分けない。超えるときは、5ページ以上ごとに、区切りのいい見出しで切る。
+      残りが5ページ未満になる場所では切らない（直前の区切りに含める）
+    """
+    heads = web_headings(doc) if doc.page_count > 1 else []
+    bounds = sorted({p for p in (url_starts or []) if 1 < p <= doc.page_count} | {1})
+    pieces: list[tuple[int, int, str | None]] = []  # (最初, 最後, 本文でない部分の題。本文は None)
+    for i, first in enumerate(bounds):
+        last = bounds[i + 1] - 1 if i + 1 < len(bounds) else doc.page_count
+        matter = web_matter_start(heads, first, last)
+        body_last = matter[0] - 1 if matter else last
+        starts = web_split_starts(heads, first, body_last)
+        pieces += [(s, (starts[j + 1] - 1 if j + 1 < len(starts) else body_last), None) for j, s in enumerate(starts)]
+        if matter:
+            pieces.append((matter[0], last, matter[1]))
+    split = len(pieces) > 1
     articles = []
-    for i, first in enumerate(starts):
-        last = starts[i + 1] - 1 if i + 1 < len(starts) else doc.page_count
+    for first, last, matter_title in pieces:
         here = sorted((level, t) for page, level, t in heads if page == first)
-        head = here[0][1] if here and len(starts) > 1 else title
+        head = matter_title or (here[0][1] if here and split else title)
         article = make_article(doc, head, "章", first, last, chapter_name(head)[:NAME_MAX_CHARS])
-        if len(starts) > 1 and not doc.get_toc():
+        if matter_title:
+            article.note = "本文でない部分・付録と思われる（自動の提案。対象にするかは人が決める）"
+        elif split and not doc.get_toc():
             article.note = INFERRED_NOTE
         articles.append(article)
     return dedupe_ids(articles)
@@ -435,7 +492,7 @@ MIN_CHARS = 200  # これ未満の記事（部の扉など）は、本文が無�
 SKIP_WORDS = (
     "カバー", "表紙", "目次", "INDEX", "索引", "奥付", "あとがき", "おわりに", "おわり", "はじめに", "まえがき",
     "前書き", "著者", "謝辞", "Appendix", "付録", "参考文献", "用語集", "広告",
-    "本書について", "プロフィール", "参考Web",
+    "本書について", "プロフィール", "参考Web", "本文でない部分",
 )  # fmt: skip
 
 
@@ -444,9 +501,30 @@ def is_blank(a: Article) -> bool:
     return a.chars < MIN_CHARS
 
 
+# 章の番号で始まる題（本編）。「第5章 著者の視点」のように、途中に SKIP_WORDS の語があっても本編
+CHAPTER_HEAD = re.compile(
+    r"\s*(第\s*[0-9０-９一二三四五六七八九十百]+\s*[章部回]|[0-9０-９]+\s*章|(chapter|part|rule)\s*[0-9０-９]+)",
+    re.IGNORECASE,
+)
+
+
+def is_matter_title(title: str) -> bool:
+    """前書き・後書き・索引・付録などの題か。
+
+    SKIP_WORDS の語で始まれば本編ではない（「Appendix A …」）。章の番号で始まれば本編。
+    どちらでもなければ、語を含むかで決める（「電子版奥付」「監訳者まえがき」）。
+    """
+    low = title.strip().lower()
+    if any(low.startswith(w.lower()) for w in SKIP_WORDS):
+        return True
+    if CHAPTER_HEAD.match(title):
+        return False
+    return any(w.lower() in low for w in SKIP_WORDS)
+
+
 def is_matter(a: Article) -> bool:
     """前書き・後書き・索引・付録など、本編ではない部分。合体した記事（章どうしの合体）は本編。"""
-    return not a.merged and any(w.lower() in a.title.lower() for w in SKIP_WORDS)
+    return not a.merged and is_matter_title(a.title)
 
 
 def short_name(articles: list[Article], ids: list[str]) -> str:
@@ -584,7 +662,7 @@ def save_plan(path: Path, pdf: Path, articles: list[Article], split: dict | None
     lines = ",\n".join("    " + json.dumps(article_dict(a), ensure_ascii=False) for a in articles)
     text = f'{{\n{head}  "articles": [\n{lines}\n  ]\n}}\n'
     assert json.loads(text) == data
-    path.write_text(text, encoding="utf-8", newline="\n")
+    layout.write_atomic(path, text)
 
 
 def approval_status(split: dict | None, articles: list[Article]) -> str | None:
@@ -624,7 +702,7 @@ def format_table(articles: list[Article]) -> str:
 # --------------------------------------------------------------------------- CLI
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:  # noqa: C901
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     p = argparse.ArgumentParser(description="号・書籍の記事（章）を一覧にして、マーカー対象かどうかの判断を記録する")
@@ -683,7 +761,7 @@ def main(argv: list[str] | None = None) -> int:
             elif keep and old and not args.rebuild:
                 articles = [Article.from_dict(d) for d in old]  # 合体・範囲指定を保つ
             elif unit != "book" and layout.book_kind(args.pdf.resolve().parent) == "url":
-                articles = web_articles(doc, args.pdf.stem)
+                articles = web_articles(doc, args.pdf.stem, web_url_starts(args.pdf.parent))
             else:
                 articles = build_articles(doc, unit, args.chapter_level, args.pdf.stem)
             articles = merge_decisions(articles, old)

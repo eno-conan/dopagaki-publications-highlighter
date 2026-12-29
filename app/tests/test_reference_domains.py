@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -204,3 +205,8 @@ def test_起動時_リモートの設定があるのにバケットが無けれ�
     monkeypatch.delenv(rd.BUCKET_ENV)
     monkeypatch.setenv("DOPAGAKI_MONITOR", "0")  # クラウドのサービス（見張りを止めている）は対象外
     assert web.sync_setting_error() is None
+
+
+def test_tests_never_see_the_local_sync_bucket():
+    """この PC に設定があっても、テストには入らない（conftest.py）。入ると、本物のバケットに触る"""
+    assert rd.BUCKET_ENV not in os.environ

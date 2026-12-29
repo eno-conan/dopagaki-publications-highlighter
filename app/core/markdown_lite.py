@@ -7,6 +7,8 @@
 使える記法（GitHub と同じ書き方。これ以外は、文字のまま出る）:
     段落（空行で分ける）/ 見出し（# 〜 ######）/ 箇条書き（- / * / 1.）/ 引用（>）
     アラート（> [!NOTE] / [!TIP] / [!IMPORTANT] / [!WARNING] / [!CAUTION]）
+    折り畳み（<details> の行・<summary>題</summary> の行・本文・</details> の行。GitHub と同じ。属性は付けられない）
+    コードブロック（``` か ~~~ の行で囲む。中身は、記法として読まない。言語の名前は書いてもよいが、色は付かない）
     表（| 見出し | 見出し | と、| --- | --- | の行で始まるもの。Web ページの要約で、表にしたほうが伝わるときだけ使う）
     **太字** / *斜体* / `コード` / [文字](https://…)
 
@@ -34,6 +36,10 @@ _BULLET = re.compile(r"^\s{0,3}[-*+]\s+(.*)$")
 _NUMBERED = re.compile(r"^\s{0,3}\d{1,9}[.)]\s+(.*)$")
 _QUOTE = re.compile(r"^\s{0,3}>\s?(.*)$")
 _TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
+_DETAILS_OPEN = re.compile(r"^\s*<details>\s*$", re.IGNORECASE)
+_DETAILS_CLOSE = re.compile(r"^\s*</details>\s*$", re.IGNORECASE)
+_SUMMARY = re.compile(r"^\s*<summary>(.+?)</summary>\s*$", re.IGNORECASE)
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[^`]*$")
 _CODE = re.compile(r"`([^`\n]+)`")
 _LINK = re.compile(r"\[([^\[\]\n]+)\]\((https?://[^\s()<>]+)\)")
 _BOLD = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*")
@@ -124,7 +130,40 @@ def _alert(kind: str, body: list[str]) -> str:
     return f'<div class="malert malert-{css}" role="note"><p class="malert-title">{label}</p>{inner}</div>'
 
 
-def render(text: str) -> str:
+def _fence_end(lines: list[str], i: int) -> int:
+    """i 行目から始まるコードブロックの、閉じる行の番号。閉じていなければ、最後まで（GitHub と同じ）。"""
+    mark = _FENCE.match(lines[i]).group(1)
+    for k in range(i + 1, len(lines)):
+        s = lines[k].strip()
+        if len(s) >= len(mark) and set(s) == {mark[0]}:
+            return k
+    return len(lines)
+
+
+def _code_block(lines: list[str]) -> str:
+    """長い行は、折り返さずに横スクロールする（表と同じく、キーボードでも動かせるように）。"""
+    code = escape("\n".join(lines), quote=False)
+    return f'<pre class="mcode" role="region" aria-label="コード" tabindex="0"><code>{code}</code></pre>'
+
+
+def _details(lines: list[str], i: int) -> tuple[str, int] | None:
+    """`<details>` から `</details>` までを折り畳みにする。題が無い・閉じていなければ None（文字のまま）。"""
+    j = i + 1
+    while j < len(lines) and not lines[j].strip():
+        j += 1
+    m = _SUMMARY.match(lines[j]) if j < len(lines) else None
+    if not m:
+        return None
+    k = j + 1
+    while k < len(lines) and not _DETAILS_CLOSE.match(lines[k]):
+        k = _fence_end(lines, k) + 1 if _FENCE.match(lines[k]) else k + 1  # コードの中の </details> では閉じない
+    if k >= len(lines):
+        return None
+    inner = render("\n".join(lines[j + 1 : k]))
+    return f'<details class="mfold"><summary>{render_inline(m.group(1))}</summary>{inner}</details>', k + 1
+
+
+def render(text: str) -> str:  # noqa: C901
     """Markdown（上の記法）を、ブロックの HTML にする。"""
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     out: list[str] = []
@@ -141,11 +180,20 @@ def render(text: str) -> str:
         if not line.strip():
             flush()
             i += 1
+        elif _FENCE.match(line):
+            flush()
+            end = _fence_end(lines, i)
+            out.append(_code_block(lines[i + 1 : end]))
+            i = end + 1
         elif m := _HEADING.match(line):
             flush()
             level = min(len(m.group(1)) + 2, 6)  # 章の題（h4）より小さくする
             out.append(f"<h{level}>{render_inline(m.group(2))}</h{level}>")
             i += 1
+        elif _DETAILS_OPEN.match(line) and (fold := _details(lines, i)):
+            flush()
+            html, i = fold
+            out.append(html)
         elif _QUOTE.match(line):
             flush()
             quoted: list[str] = []

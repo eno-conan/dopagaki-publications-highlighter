@@ -191,7 +191,7 @@ def chrome_endpoint() -> str | None:
     return value
 
 
-def render(url: str, dest: Path) -> None:
+def render(url: str, dest: Path) -> None:  # noqa: C901
     """Chromium で開いて、PDF にする。見出しは、しおりになる。"""
     from playwright.sync_api import Error as PlaywrightError
     from playwright.sync_api import TimeoutError as PlaywrightTimeout
@@ -320,6 +320,7 @@ def convert(url: str, name: str, inbox: Path, output: Path, urls: list[str] | No
     tmp = inbox / f"{name}.pdf.tmp"
     parts = [inbox / f"{name}.part{i}.pdf.tmp" for i in range(len(targets))]
     inbox.mkdir(exist_ok=True)
+    starts: list[int] = []  # 2つ以上のとき、各 URL の最初のページ（分け方の区切りに使う）
     try:
         if len(targets) == 1:
             render(targets[0], tmp)
@@ -333,6 +334,7 @@ def convert(url: str, name: str, inbox: Path, output: Path, urls: list[str] | No
                 for part in parts:
                     with pymupdf.open(part) as doc:
                         offset = merged.page_count
+                        starts.append(offset + 1)
                         merged.insert_pdf(doc)
                         toc += [[lvl, title, page + offset] for lvl, title, page, *_ in doc.get_toc()]
                 merged.set_toc(toc)
@@ -351,6 +353,7 @@ def convert(url: str, name: str, inbox: Path, output: Path, urls: list[str] | No
     info: dict = {"url": targets[0], "fetched": fetched}
     if len(targets) > 1:
         info["urls"] = targets
+        info["starts"] = starts
     (folder / "source.json").write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
     return dest
 
@@ -372,7 +375,7 @@ def discard(inbox: Path, output: Path, name: str) -> None:
             shutil.rmtree(folder, ignore_errors=True)
 
 
-def convert_pending(inbox: Path, output: Path, converter=convert) -> list[tuple[str, str | None]]:
+def convert_pending(inbox: Path, output: Path, converter=convert) -> list[tuple[str, str | None]]:  # noqa: C901
     """変換待ちを、すべて PDF にする。（名前, 失敗の理由 / 成功なら None）の一覧を返す。
 
     画面の「取りやめる」は、取り込みが動いていても印を消すので、印が無くなった・変わったものは、結果を捨てる。

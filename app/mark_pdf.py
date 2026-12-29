@@ -108,7 +108,7 @@ def parse_json_stream(text: str) -> list[dict]:
     return items
 
 
-def parse_comment(body: str, comment_id: int = 0) -> Entry | None:
+def parse_comment(body: str, comment_id: int = 0) -> Entry | None:  # noqa: C901
     """コメント本文から Entry を作る。先頭行がページ番号でなければ None（無視）。"""
     lines = body.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     start = next((i for i, line in enumerate(lines) if line.strip()), None)
@@ -235,7 +235,7 @@ def _add_note(page: pymupdf.Page, text: str, slot: int) -> None:
     annot.update()
 
 
-def process_entry(
+def process_entry(  # noqa: C901
     doc: pymupdf.Document, entry: Entry, offset: int, dry_run: bool, note_slots: Counter[int]
 ) -> EntryResult:
     """1コメント分の検索と注釈付け。dry_run なら検索だけ行い、注釈は付けない。"""

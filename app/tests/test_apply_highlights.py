@@ -164,3 +164,59 @@ def test_long_definition_is_flagged():
     )
     long_principle = ah.Highlight(page=1, text=long_def.text, category="principle", reason="")
     assert ah.long_definitions([short, long_def, long_principle]) == [long_def]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "この閾値はプロセスごとに適用される",
+        "これらの情報も参照できる",
+        "そのため、先に範囲を決める",
+        "ただし、責任は人に残る",
+        "また、設定も要る",
+        "It verifies the selectors",
+        "These findings are preliminary",
+    ],
+)
+@pytest.mark.parametrize("category", ["principle", "practice", "warning"])
+def test_dangling_starts_reports_green_and_red_that_lean_on_the_previous_sentence(text, category):
+    h = ah.Highlight(page=1, text=text, category=category, reason="")
+    assert ah.dangling_starts([h]) == [h]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "VACUUM は、この領域を再利用できるようにする",  # 指す言葉が文の中にある
+        "または、別の索引を使う",
+        "その他の費用は、期間に分ける",
+        "それぞれのリポジトリに設定が要る",
+        "これまでの方式は、件数が増えると遅くなる",
+        "Items are verified one by one",
+        "Thistle is a plant",
+    ],
+)
+def test_dangling_starts_ignores_text_that_stands_alone(text):
+    assert ah.dangling_starts([ah.Highlight(page=1, text=text, category="principle", reason="")]) == []
+
+
+@pytest.mark.parametrize("category", ["definition", "evidence"])
+def test_dangling_starts_does_not_look_at_blue(category):
+    assert ah.dangling_starts([ah.Highlight(page=1, text="この値は3割", category=category, reason="")]) == []
+
+
+def test_cli_warns_about_dangling_start_but_still_applies(tmp_path, capsys):
+    pdf = make_pdf(tmp_path / "a.pdf", [["この値は上限です"]])
+    items = write_json(tmp_path / "h.json", [{"page": 1, "text": "この値は上限です", "category": "warning"}])
+    assert ah.main(["--pdf", str(pdf), "--highlights", str(items), "--dry-run"]) == 0
+    out = capsys.readouterr()
+    assert "未適用 0件" in out.out
+    assert "指示語・接続語で始まっています" in out.err
+
+
+@pytest.mark.parametrize("occurrence", [0, -1])
+def test_occurrence_starts_at_one(tmp_path, occurrence):
+    path = tmp_path / "h.json"
+    path.write_text(json.dumps({"highlights": [{"page": 1, "text": "語", "occurrence": occurrence}]}), encoding="utf-8")
+    with pytest.raises(ValueError, match="occurrence"):
+        ah.load_document(path)

@@ -101,6 +101,11 @@ def result_text(log: Path) -> str:
         return ""
 
 
+def cut_off(log: Path) -> bool:
+    """途中で止まった回のログか（あるのに、最後の `result` 行が無い）。"""
+    return log.is_file() and not any(e.get("type") == "result" for e in _events(log))
+
+
 def record(folder: Path, kind: str, log: Path, started: float, ended: float, exit_code: int | None) -> dict:
     """1回分を usage.json に追記し、標準出力に1行出す。書けなくても、作業は止めない。"""
     entry = {

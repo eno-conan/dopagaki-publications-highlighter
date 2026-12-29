@@ -18,7 +18,8 @@ URL = "https://github.com/me/books/issues/12"
 class FakeGh:
     """subprocess.run の代わり。呼ばれた gh のコマンドを記録し、決まった答えを返す。"""
 
-    def __init__(self, comments: str = ""):
+    def __init__(self, comments: str = "", issues: list[dict] | None = None):
+        self.issues = issues or []  # すでにある Issue（gh issue list の答え）
         self.calls: list[list[str]] = []
         self.bodies: list[str] = []
         self.comments = comments
@@ -30,6 +31,8 @@ class FakeGh:
         out = ""
         if cmd[:3] == ["gh", "issue", "create"]:
             out = URL + "\n"
+        elif cmd[:3] == ["gh", "issue", "list"]:
+            out = json.dumps(self.issues)
         elif cmd[:3] == ["gh", "label", "list"]:
             out = "area/design\narea/llm\n"
         elif cmd[:3] == ["gh", "issue", "view"] and "url" in cmd:
@@ -132,6 +135,51 @@ def test_ensure_does_not_create_twice_or_comment_twice(tmp_path, monkeypatch):
     made = digest.ensure(plan_file(tmp_path), "本", question_issue=5)
     assert made == digest.Digest(12, "me/books", True)
     assert not gh.commands("gh", "issue", "create") and not gh.commands("gh", "issue", "comment")
+
+
+def digest_issue(number: int, question: int, title: str = "本（summary）") -> dict:
+    body = f"- 読み方の確認: https://github.com/me/private-repo/issues/{question}\r\n\r\n## 対象\r\n"
+    return {"number": number, "title": title, "url": f"https://github.com/me/books/issues/{number}", "body": body}
+
+
+def test_ensure_reuses_the_issue_when_it_died_before_saving_the_number(tmp_path, monkeypatch):
+    """Issue を作った直後、digest.json を書く前に落ちたあとのやり直し。もう1件作らない。"""
+    monkeypatch.setenv(repo_guard.ENV_DIGEST, "me/books")
+    gh = FakeGh(issues=[digest_issue(12, 5)])
+    monkeypatch.setattr(subprocess, "run", gh)
+    made = digest.ensure(plan_file(tmp_path), "本", question_issue=5, labels=["area/design"])
+    assert made == digest.Digest(12, "me/books", True)
+    assert not gh.commands("gh", "issue", "create")
+    assert json.loads((tmp_path / "digest.json").read_text(encoding="utf-8")) == {"issue": 12, "repo": "me/books"}
+    listed = gh.commands("gh", "issue", "list")[0]
+    assert listed[listed.index("--repo") + 1] == "me/books"
+    assert len(gh.commands("gh", "issue", "comment")) == 1  # 残りの手順（URL のコメント・ラベル）は、続ける
+    assert gh.commands("gh", "issue", "edit")[0][-1] == "area/design"
+
+
+def test_ensure_does_not_reuse_the_issue_of_another_book(tmp_path, monkeypatch):
+    """番号の前方一致（#5 と #50）や、サマリーでない Issue を、取り違えない。"""
+    monkeypatch.setenv(repo_guard.ENV_DIGEST, "me/books")
+    gh = FakeGh(issues=[digest_issue(20, 50), digest_issue(21, 5, title="メモ")])
+    monkeypatch.setattr(subprocess, "run", gh)
+    assert digest.ensure(plan_file(tmp_path), "本", question_issue=5).number == 12
+    assert len(gh.commands("gh", "issue", "create")) == 1
+
+
+def test_ensure_does_not_create_when_it_cannot_look_for_an_existing_issue(tmp_path, monkeypatch):
+    """あるかどうか分からないまま作ると、重複しうる。止めて、やり直しに任せる。"""
+    monkeypatch.setenv(repo_guard.ENV_DIGEST, "me/books")
+    gh = FakeGh()
+
+    def run(cmd, **kwargs):
+        if cmd[:3] == ["gh", "issue", "list"]:
+            raise subprocess.CalledProcessError(1, cmd)
+        return gh(cmd, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(subprocess.CalledProcessError):
+        digest.ensure(plan_file(tmp_path), "本", question_issue=5)
+    assert not gh.commands("gh", "issue", "create")
 
 
 def test_ensure_retries_the_link_comment_when_it_failed_before(tmp_path, monkeypatch):
@@ -302,3 +350,87 @@ def test_the_note_is_replaced_not_piled_up_when_keywords_are_updated():
     new = digest.with_note(digest.with_keywords(digest.without_note(old), ["a", "b"]), "新しい補足")
     assert new.count(digest.NOTE_HEAD) == 1 and "前の補足" not in new and "> 新しい補足" in new
     assert new.index("新しい補足") < new.index(digest.KEYWORDS_HEAD) < new.index("## 対象")
+
+
+def test_list_issues_counts_chat_notes(monkeypatch):
+    """一覧の吹き出しの数は、チャットで残したコメント（FOOTER 付き）だけ。コメントの本文は持ち回らない。"""
+    import json
+    import subprocess
+
+    from ui import chat
+
+    rows = [
+        {
+            "number": 1,
+            "title": issue_io.digest_title("A"),
+            "url": "u1",
+            "comments": [{"body": f"x\n\n{chat.FOOTER}"}, {"body": "人の補足"}, {"body": f"y\n{chat.FOOTER}"}],
+        },
+        {"number": 2, "title": issue_io.digest_title("B"), "url": "u2", "comments": []},
+        {"number": 3, "title": "別の Issue", "url": "u3", "comments": []},
+    ]
+    done = subprocess.CompletedProcess([], 0, stdout=json.dumps(rows), stderr="")
+    monkeypatch.setattr(digest.subprocess, "run", lambda *a, **k: done)
+    got = digest.list_issues(None)
+    assert [(i["number"], i["chat_notes"]) for i in got] == [(1, 2), (2, 0)]
+    assert all("comments" not in i for i in got)
+
+
+def _fake_gh(monkeypatch, rows):
+    """`gh issue list` と `gh issue view` の代わり。頼まれた項目だけを返し、呼ばれ方を残す。"""
+    import json
+    import subprocess
+
+    calls = []
+
+    def run(cmd, **_):
+        calls.append(cmd)
+        fields = cmd[cmd.index("--json") + 1].split(",")
+        if cmd[2] == "view":
+            row = next(r for r in rows if str(r["number"]) == cmd[3])
+            out = {k: row[k] for k in fields}
+        else:
+            out = [{k: r[k] for k in fields if k in r} for r in rows]
+        return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(out), stderr="")
+
+    monkeypatch.setattr(digest.subprocess, "run", run)
+    return calls
+
+
+def _row(n, updated, notes):
+    from ui import chat
+
+    comments = [{"body": f"x\n{chat.FOOTER}"}] * notes
+    title = issue_io.digest_title(f"本{n}")
+    return {"number": n, "title": title, "url": f"u{n}", "updatedAt": updated, "comments": comments}
+
+
+def test_list_issues_reads_comments_only_of_changed_issues(monkeypatch):
+    """コメントの本文は重い（全件で十数秒）。更新日時が前回と同じ Issue は、前回の数を使う。"""
+    calls = _fake_gh(monkeypatch, [_row(1, "t1", 1), _row(2, "t2-new", 3), _row(3, "t3", 2)])
+    known = [
+        {"url": "u1", "updatedAt": "t1", "chat_notes": 1},
+        {"url": "u2", "updatedAt": "t2", "chat_notes": 2},  # コメントが増えた。u3 は新しい Issue
+    ]
+    got = digest.list_issues("o/r", known)
+    assert [(i["number"], i["chat_notes"]) for i in got] == [(1, 1), (2, 3), (3, 2)]
+    assert "comments" not in calls[0][calls[0].index("--json") + 1]
+    assert sorted(c[3] for c in calls[1:]) == ["2", "3"]
+    assert all(c[c.index("--repo") + 1] == "o/r" for c in calls)
+
+
+def test_list_issues_reads_all_at_once_without_usable_known(monkeypatch):
+    """前回の一覧が無い・更新日時を持たない古い控えのときは、1回でまとめて取る。"""
+    for known in ([], [{"url": "u1", "chat_notes": 9}]):
+        calls = _fake_gh(monkeypatch, [_row(1, "t1", 1)])
+        assert [i["chat_notes"] for i in digest.list_issues("o/r", known)] == [1]
+        assert len(calls) == 1
+
+
+def test_list_issues_reads_all_at_once_when_many_changed(monkeypatch):
+    """1件ずつ取るほうが遅くなるほど変わっていたら、まとめて取り直す。"""
+    n = digest.MAX_COMMENT_READS + 1
+    calls = _fake_gh(monkeypatch, [_row(i, "new", 1) for i in range(n)])
+    known = [{"url": f"u{i}", "updatedAt": "old", "chat_notes": 0} for i in range(n)]
+    assert [i["chat_notes"] for i in digest.list_issues("o/r", known)] == [1] * n
+    assert [c[2] for c in calls] == ["list", "list"]

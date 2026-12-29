@@ -1,7 +1,7 @@
 """構成図（docs/architecture-gcp.html）を PDF に書き出す。Playwright（開発用の依存）を使う。
 
     uv run python architecture_pdf.py                 # docs/architecture-gcp.pdf を作る
-    uv run python architecture_pdf.py --png work-gai  # 確認用に、ページごとの PNG も書き出す
+    uv run python architecture_pdf.py --png work-dev  # 確認用に、ページごとの PNG も書き出す
 
 HTML が元（色・書体は design/tokens.json の値）。図を直したら、これで PDF を作り直して、一緒にコミットする。
 """

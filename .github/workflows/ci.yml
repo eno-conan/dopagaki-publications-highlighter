@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # setup-uv は、メジャーだけのタグ（v10）が無い。版まで書く
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: app/uv.lock
@@ -34,7 +34,17 @@ jobs:
       - run: uv run playwright install --with-deps chromium
       # 動画の書き出し（ui/explainer_render.py）のテストに使う。ランナーには入っていない
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - run: uv run python -m pytest
+      # xdist で、2並列に走らせる。ランナーは2コア（2 vCPU）だが、`-n auto` は物理コア数で数えて、1並列になる（実測: 直列と変わらない）
+      # 実測（#236）: 直列 3分52秒 → -n 2 で 2分24秒。全件が通ることを、ローカルで3回、CI で確かめてある
+      # -v: 落ちたとき、どのワーカー（gw0 など）が何をどの順に走らせたかを追えるようにする
+      - run: uv run python -m pytest -n 2 -v
+      # E2E が落ちた瞬間の画面（tests/failure_dump.py）。後から再現できないことがあるので、ここで持ち帰る
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: e2e-failures
+          path: work-dev/e2e-failures/
+          if-no-files-found: ignore # E2E 以外で落ちたときは、何も無い
 
   # Docker イメージが組めるか（push しない）。依存が Linux・Dockerfile の Python で入るかは、テストでは分からない
   # （Dependabot が Python を 3.15 に上げて、onnxruntime の wheel が無く、デプロイで初めて落ちたことがある）。
@@ -45,9 +55,27 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
-      - uses: docker/build-push-action@v7
+      # ビルド記録（.dockerbuild）とサマリーは、成功のときは要らないので、出さない。
+      # アップロードするかは、ステップの開始時に決まり、「失敗したら出す」とは書けない。
+      # そこで、1回目は記録なしで走らせ、失敗したときだけ、記録つきでもう一度走らせる（キャッシュが効くので速い）
+      - id: build
+        uses: docker/build-push-action@v7
+        continue-on-error: true
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
+          DOCKER_BUILD_SUMMARY: false
         with:
           context: .
           push: false
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: 失敗したので、ビルド記録つきで、もう一度ビルドする
+        if: steps.build.outcome == 'failure'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          cache-from: type=gha
+      - name: ビルドの失敗を、ジョブの失敗にする
+        if: steps.build.outcome == 'failure'
+        run: exit 1

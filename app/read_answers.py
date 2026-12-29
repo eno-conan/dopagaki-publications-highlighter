@@ -36,8 +36,9 @@ from ask_issue import (
     PURPOSES,
     START,
     SUMMARY_CHOICES,
+    TRANSLATE,
 )
-from core import issue_io, live, repo_guard
+from core import issue_io, layout, live, repo_guard
 
 CHECKBOX = re.compile(r"^- \[([ xX])\] (.*)$")
 ID_IN_TEXT = re.compile(r"`(p\d+(?:-\d+)?[a-z]?)`")
@@ -49,6 +50,7 @@ class Answers:
     plan_ids: list[str] = field(default_factory=list)
     start: bool = False
     change: bool = False
+    translate: bool = False
     target_ids: list[str] = field(default_factory=list)
     purposes: list[str] = field(default_factory=list)
     emphasis: list[str] = field(default_factory=list)
@@ -81,7 +83,7 @@ class Result:
     reading: dict = field(default_factory=dict)
 
 
-def parse_body(body: str) -> Answers:
+def parse_body(body: str) -> Answers:  # noqa: C901
     a = Answers()
     section = sub = ""
     for raw in body.splitlines():
@@ -96,7 +98,8 @@ def parse_body(body: str) -> Answers:
         if not m:
             continue
         checked, text = m.group(1) != " ", m.group(2)
-        ids = ID_IN_TEXT.findall(text)
+        # 記事の ID は、行の末尾の「（`ID` p.…）」。章の名前の中の `p5` などは読まない
+        ids = ID_IN_TEXT.findall(text)[-1:]
         rec = text.endswith(RECOMMENDED)
         text = text.removesuffix(RECOMMENDED)
         if section.startswith("1."):
@@ -107,6 +110,8 @@ def parse_body(body: str) -> Answers:
         elif section.startswith("4."):
             if text == START:
                 a.start = checked
+            elif text == TRANSLATE:
+                a.translate = checked
         elif section.startswith("2."):
             if sub.startswith("目的"):
                 key = text.split("（")[0]
@@ -136,7 +141,7 @@ def parse_body(body: str) -> Answers:
     return a
 
 
-def resolve(
+def resolve(  # noqa: C901
     a: Answers, titles: dict[str, str], note: str = "", today: str | None = None, ignore_change: bool = False
 ) -> Result:
     if a.change and not ignore_change:
@@ -199,10 +204,12 @@ def resolve(
         reading["colors"] = colors
         if warning:
             reading["warning"] = warning
-    if a.summaries and SUMMARY_CHOICES[a.summaries[0]][1]:
-        reading["summary"] = SUMMARY_CHOICES[a.summaries[0]][1]
+    if summaries and SUMMARY_CHOICES[summaries[0]][1]:  # 推奨でなく、人の選択（only_one のあと）を写す
+        reading["summary"] = SUMMARY_CHOICES[summaries[0]][1]
     if out_kind != "pdf":
         reading["output"] = out_kind
+    if a.translate:
+        reading["translation"] = True
     if note:
         reading["note"] = note
     return Result("ready", [], targets, reading)
@@ -216,7 +223,7 @@ def write_plan(path: Path, plan: dict) -> None:
     lines = ",\n".join("    " + json.dumps(a, ensure_ascii=False) for a in plan["articles"])
     text = f'{{\n{head}  "articles": [\n{lines}\n  ]\n}}\n'
     assert json.loads(text) == plan
-    path.write_text(text, encoding="utf-8", newline="\n")
+    layout.write_atomic(path, text)
 
 
 # 作業中の Claude が、分け方の返事を待っている印（中身は Issue の番号）。回答を反映したら消す
@@ -245,7 +252,7 @@ def await_split(plan_path: Path, issue: int, fetch=None) -> None:
     content = (fetch or fetch_issue)(issue)  # 質問を投稿したあとの内容（Claude のコメントは含まれない）
     (folder / "claude-change.hash").write_text(content_digest(content), encoding="utf-8")
     (folder / SPLIT_QUESTION).write_text(f"{issue}\n", encoding="utf-8")
-    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    plan = layout.read_plan(plan_path)
     plan.setdefault("split", {})["approved"] = []  # 最後に書く（見張りは、これが空になってから読む）
     write_plan(plan_path, plan)
 
@@ -269,7 +276,12 @@ def apply_and_comment(plan_path: Path, plan: dict, result: Result, issue: int) -
         f"<!-- applied -->\n反映しました（対象: {names}）。`articles.json` と `reading.json` に写しました。"
         "作業が終わったら閉じます。"
     )
-    subprocess.run(["gh", "issue", "comment", str(issue), "--body", body], check=True, stdout=subprocess.DEVNULL)
+    try:
+        subprocess.run(
+            ["gh", "issue", "comment", str(issue), "--body", body], check=True, stdout=subprocess.DEVNULL, timeout=60
+        )
+    except (OSError, subprocess.SubprocessError) as e:  # 反映は済んでいる。ここで止めると、作業が始まらないまま残る
+        print(f"警告: Issue #{issue} に、反映したことを書けませんでした: {e}", file=sys.stderr)
 
 
 def fetch_issue(issue: int) -> tuple[str, str]:

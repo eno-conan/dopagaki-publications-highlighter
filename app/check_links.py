@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import html
+import http.client
 import json
 import re
 import sys
@@ -57,9 +58,7 @@ LOGIN_WORDS = (
 PASSWORD_INPUT = re.compile(r"<input[^>]+type=[\"']?password", re.I)
 TAG = re.compile(r"<[^>]+>")
 # 画面に出ないところ（スクリプトの中の文言集などに、ログインを促す言葉がある）。閉じていないものは、末尾まで
-HIDDEN = re.compile(
-    r"<!--.*?(?:-->|\Z)|<(script|style|template|noscript)\b[^>]*>.*?(?:</\1\s*>|\Z)", re.I | re.S
-)
+HIDDEN = re.compile(r"<!--.*?(?:-->|\Z)|<(script|style|template|noscript)\b[^>]*>.*?(?:</\1\s*>|\Z)", re.I | re.S)
 
 # 消えたページが 200 で返るサイトがある（ソフト 404）。パスの区切りと、題の区切りが、まるごと当てはまるときだけ落とす
 ERROR_PATH = re.compile(r"/(?:error)?(?:404|(?:page[-_])?not[-_]?found)(?:\.\w+)?(?=/|$)", re.I)
@@ -194,7 +193,11 @@ def fetch(url: str) -> LinkResult:
             ctype = res.headers.get("Content-Type", "")
             body = ""
             if "html" in ctype or not ctype:
-                body = res.read(MAX_BODY).decode(res.headers.get_content_charset() or "utf-8", errors="replace")
+                raw = res.read(MAX_BODY)
+                try:
+                    body = raw.decode(res.headers.get_content_charset() or "utf-8", errors="replace")
+                except LookupError:  # 知らない文字コード名（`utf8mb4` など）を名乗るページ
+                    body = raw.decode("utf-8", errors="replace")
             result = classify(res.status, res.url, body, url)
             result.published, result.updated = page_dates(res.url, body)
             return result
@@ -206,6 +209,8 @@ def fetch(url: str) -> LinkResult:
         if isinstance(reason, TimeoutError) or "timed out" in str(reason):
             return LinkResult("error", None, url, f"タイムアウト（{TIMEOUT}秒）")
         return LinkResult("not_found", None, url, f"接続できない（{reason}）")
+    except http.client.HTTPException as e:  # 応答が途中で切れた・壊れている（1本のために、全体は止めない）
+        return LinkResult("error", None, url, f"応答が読めない（{type(e).__name__}）")
 
 
 def load_refs(path: Path) -> dict:

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import unicodedata
 from dataclasses import dataclass, field
@@ -76,6 +77,19 @@ def long_definitions(highlights: list[Highlight]) -> list[Highlight]:
     return [h for h in highlights if h.category == "definition" and len(normalize(h.text)) > DEFINITION_MAX_CHARS]
 
 
+# 前の文を読まないと何の話か分からない書き出し（指示語・接続語）。緑と赤で見つけたら注意を出す（止めはしない）
+DANGLING_START = re.compile(
+    r"(?:この|これ(?!まで|から)|その(?!他|ほか)|それ(?!ぞれ)|こうし[たて]|そうし[たて]|そこで|ここで"
+    r"|しかし|ただし|つまり|一方|(?:また|なお)、)"
+    r"|(?:It|This|That|These|Those|They|But|However)\b"
+)
+
+
+def dangling_starts(highlights: list[Highlight]) -> list[Highlight]:
+    """指示語・接続語で始まる緑と赤。青は、用語だけを引く（definition）・数値の根拠（evidence）なので見ない。"""
+    return [h for h in highlights if CATEGORIES[h.category].group != "know" and DANGLING_START.match(h.text.strip())]
+
+
 # 照合状況。参考リンクで裏づけを確認できた箇所にだけ印を付ける（印がない＝本誌の記述に基づく選定）
 VERIFICATION: dict[str, str] = {
     "verified": "照合済み",
@@ -126,7 +140,7 @@ class HighlightResult:
 # --------------------------------------------------------------------------- 読み込み
 
 
-def load_document(path: Path) -> Document:
+def load_document(path: Path) -> Document:  # noqa: C901
     data = json.loads(path.read_text(encoding="utf-8"))
     meta = data.get("meta", {}) if isinstance(data, dict) else {}
     items = data["highlights"] if isinstance(data, dict) else data
@@ -170,6 +184,8 @@ def load_document(path: Path) -> Document:
         unknown = [r for r in h.refs if r not in ref_ids]
         if unknown:
             raise ValueError(f"{path.name} の {i} 件目: refs {unknown} が meta.references にありません")
+        if h.occurrence < 1:  # 0 や負の数は、後ろから数えて別の箇所に付いてしまう
+            raise ValueError(f"{path.name} の {i} 件目: occurrence は 1 以上にしてください")
         if not normalize(h.text):
             raise ValueError(f"{path.name} の {i} 件目: text が空です")
         highlights.append(h)
@@ -330,6 +346,12 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"  注意 p.{h.page} [定義] が{DEFINITION_MAX_CHARS}字を超えています。"
             f"用語だけを引いてください: {h.text[:30]}…",
+            file=sys.stderr,
+        )
+    for h in dangling_starts(highlights):
+        print(
+            f"  注意 p.{h.page} [{CATEGORIES[h.category].label}] が指示語・接続語で始まっています。"
+            f"この文だけで何の話か分かるかを確かめてください: {h.text[:30]}…",
             file=sys.stderr,
         )
     if not args.dry_run:

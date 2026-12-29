@@ -3,9 +3,22 @@ from pathlib import Path
 
 import pytest
 
+import reference_domains
 from core import repo_guard
+from tests import failure_dump
 
 OUTSIDE = ("gh", "claude")  # テストから起動してはいけないコマンド（認証と外の状態で、結果が変わる）
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    """E2E（e2e の部品を使うテスト）が落ちたら、ブラウザを閉じる前に、画面を残す。"""
+    report = yield
+    e2e = getattr(item, "funcargs", {}).get("e2e")
+    if report.when == "call" and report.failed and e2e:
+        folder = failure_dump.save(e2e[2], item.nodeid, report.longreprtext, failure_dump.root())
+        report.sections.append(("失敗時の画面", str(folder)))
+    return report
 
 
 @pytest.fixture(autouse=True)
@@ -33,6 +46,14 @@ def _repo_is_private(monkeypatch):
     monkeypatch.delenv(repo_guard.ENV_ALLOW, raising=False)
     monkeypatch.delenv(repo_guard.ENV_DIGEST, raising=False)  # この PC の設定が、テストに入り込まないように
     monkeypatch.setattr(repo_guard, "repo_info", lambda repo=None: (repo or "me/private-repo", "PRIVATE"))
+
+
+@pytest.fixture(autouse=True)
+def _no_sync_bucket(monkeypatch):
+    """この PC のバケット設定（DOPAGAKI_SYNC_BUCKET）を、テストに入り込ませない。
+    入ると、pipeline.main などが、本物の gcloud でバケットに読み書きして（実データを書き、1件50秒かかる）。
+    バケットとの同期を調べるテストは、自分で setenv する（test_reference_domains.py）。"""
+    monkeypatch.delenv(reference_domains.BUCKET_ENV, raising=False)
 
 
 @pytest.fixture(autouse=True)

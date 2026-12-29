@@ -14,14 +14,19 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import subprocess
 import sys
 from pathlib import Path
 
+import continuation
+import digest
 import figure_index
+import translation
 from core import layout, live, repo_guard
-from plan_issue import MIN_CHARS, SKIP_WORDS
+from core.proc import PENDING_PLAN_MARK
+from plan_issue import MIN_CHARS, is_matter_title
 
 PURPOSES = {
     "概要をつかむ": "各章の主張と、全体の骨子",
@@ -64,6 +69,7 @@ OUTPUT_CHOICES = {
     "両方": ("マーカー付きPDFと、サマリーIssue", "both"),
 }
 START = "作業開始OK（上の回答を終えました）"
+TRANSLATE = "全文の和訳も作る（時間と Claude の使用量が増えます）"  # 推奨（既定はオン。人の指示）
 CHANGE = "分け方を変えたい（コメントに書く）"
 RECOMMENDED = " ← 推奨"  # 太字だと見づらいので、文字で示す
 NO_EMPHASIS = "特になし（全章を同じ密度で）"
@@ -78,7 +84,7 @@ def recommended_ids(articles: list[dict]) -> list[str]:
         for a in articles
         if a.get("readable", "ok") == "ok"
         and a.get("chars", MIN_CHARS) >= MIN_CHARS  # 部の扉など、文字がほとんど無いもの
-        and (a.get("merged") or not any(w.lower() in a["title"].lower() for w in SKIP_WORDS))  # 前書き・索引・付録など
+        and (a.get("merged") or not is_matter_title(a["title"]))  # 前書き・索引・付録など
     ]
 
 
@@ -129,6 +135,8 @@ def render_body(
     figures: dict | None = None,
     video: bool = False,
     pasted: bool = False,
+    parent: dict | None = None,
+    translate: bool = False,
 ) -> str:
     arts = plan["articles"]
     star = set(recommend)
@@ -137,6 +145,7 @@ def render_body(
     issue_only = OUTPUT_CHOICES[output][1] == "issue"
     out = [
         f"{IDS_MARK}{','.join(a['id'] for a in arts)} -->",
+        *([continuation.body_line(parent), ""] if parent else []),  # 続きの資料: 何の続きかを、Issue を開いた人に見せる
         f"**{book}** を取り込みます。チェックを付けるだけで答えられます（スマホのアプリで可）。",
         "★と「← 推奨」は私（Claude）の提案で、最初からチェック済みにしてあります（入力を省くため）。",
         "違うものにしたいときだけ、チェックを付け替えてください。「（1つ）」の設問は、別のものにチェックを付ければ、推奨は外れます。",
@@ -210,7 +219,7 @@ def render_body(
         "",
         "### 日本語の要約（1つ）",
         "",
-        "全文は訳さず、章ごとの要約を付けます。",
+        "章ごとの要約を付けます。" if translate else "全文は訳さず、章ごとの要約を付けます。",
         "",
         *[
             f"- [{mark(k == summary)}] {k}{f'（{v}）' if v else ''}{RECOMMENDED if k == summary else ''}"
@@ -235,6 +244,7 @@ def render_body(
         "",
         "ここまで答え終わったら、最後にこれをチェックしてください。チェックが付くまで、作業は始めません。",
         "",
+        *([f"- [x] {TRANSLATE}{RECOMMENDED}"] if translate else []),
         f"- [ ] {START}",
         "",
         "「作業開始OK」が付くと、自動で反映して次へ進みます（合図は要りません）。",
@@ -290,6 +300,8 @@ def main(argv: list[str] | None = None) -> int:
             figures=figure_index.load_index(args.plan.with_name(figure_index.FIGURES_NAME)),
             video=video,
             pasted=pasted,
+            parent=continuation.read(args.plan.parent),
+            translate=translation.offered(args.plan),
         )
         if not (args.create or args.update):
             print(body)
@@ -305,6 +317,7 @@ def main(argv: list[str] | None = None) -> int:
                 stdout=subprocess.DEVNULL,
             )
             print(f"#{args.update} の本文を書き換えました")
+            continuation.attach_question(args.plan.parent, args.update)  # 前回、親につなげなかったときのやり直し
             return 0
         out = subprocess.run(
             ["gh", "issue", "create", "--title", f"取り込み確認: {args.title}", "--body-file", "-"],
@@ -318,6 +331,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"エラー: {e}", file=sys.stderr)
         return 1
     print(out.stdout.strip())
+    with contextlib.suppress(ValueError, IndexError):  # 作ってから親につなぐ（失敗しても、Issue はできている）
+        continuation.attach_question(args.plan.parent, digest.parse_issue_url(out.stdout.strip().splitlines()[-1])[1])
+    # 案づくりは終わり。印は、画面への知らせ（live.ping）の直前に消す（古い Issue の一覧のまま「未着手」に見せない）
+    (args.plan.parent / PENDING_PLAN_MARK).unlink(missing_ok=True)
     return 0
 
 

@@ -8,6 +8,7 @@
 作る先は、環境変数 DOPAGAKI_DIGEST_REPO（`owner/name`）のリポジトリ。無ければ、読み方の Issue と同じリポジトリ。
 作ったら、読み方の Issue に、サマリー Issue の URL をコメントする（読み方の Issue から、成果へ行けるように）。
 番号とリポジトリは `digest.json` に残す（同じ本・号で何度動かしても、Issue を増やさない）。
+番号を残す前に落ちたときは、本文の「読み方の確認」の行で、作り終えた Issue を探して使う。
 Web ページ由来なら、出どころ（URL）を先頭に書く。
 「対象」の前には、その資料のキーワード（`keywords.json` の2〜3個）と、
 「これだけは」（同じファイルの `essentials`。1〜3個）を載せる。
@@ -20,15 +21,17 @@ import argparse
 import json
 import subprocess
 import sys
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 
+import continuation
 import figure_index
 import post_references
-from core import repo_guard
+from core import issue_io, repo_guard
 
 LINK_MARKER = "<!-- digest-link -->"  # 読み方の Issue に書く、サマリー Issue の URL のコメントの目印
-TITLE_PREFIX = "サマリー: "  # サマリー Issue の題の頭
 
 
 class Digest(NamedTuple):
@@ -271,7 +274,35 @@ def read_link(plan_dir: Path) -> list[dict]:
     )
 
 
-def render_body(
+def question_line(question_issue: int | None, question_url: str | None) -> str:
+    """本文に書く、読み方の Issue の行。別のリポジトリの Issue になりうるので、URL が分かれば URL で書く。"""
+    return f"- 読み方の確認: {question_url or f'#{question_issue}'}"
+
+
+def find_created(repo: str | None, line: str) -> tuple[str, int] | None:
+    """本文に、この読み方の Issue の行（question_line）があるサマリー Issue の (owner/name, 番号)。無ければ None。
+
+    作った直後、digest.json を書く前に落ちたときのやり直しで、もう1件作らないために使う。
+    調べられなければ CalledProcessError（あるかどうか分からないまま作ると、重複しうるので、止める）。
+    """
+    out = subprocess.run(
+        [
+            *("gh", "issue", "list", *post_references.repo_flag(repo)),
+            *("--state", "all", "--limit", "1000", "--json", "number,title,url,body"),
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+        timeout=30,
+    )
+    for i in json.loads(out.stdout):
+        if issue_io.is_digest_title(i["title"]) and line in (i.get("body") or "").splitlines():
+            return parse_issue_url(i["url"])
+    return None
+
+
+def render_body(  # noqa: C901
     plan: dict,
     source: dict | None,
     question_issue: int | None = None,
@@ -280,8 +311,11 @@ def render_body(
     essentials: list[str] | None = None,
     link: list[dict] | None = None,
     note: str = "",
+    parent: dict | None = None,
 ) -> str:
     lines: list[str] = []
+    if parent:  # 続きの資料（親のよみものの子）。「つなぎ先」とは別の行
+        lines.append(continuation.body_line(parent))
     for item in link or []:  # 既存のサマリー Issue につなぐ取り込み（元の Issue は触らない）
         when = f"、作成日 {item['created']}" if item.get("created") else ""
         lines.append(f"- つなぎ先: {item['url']}（{str(item.get('title', '')).replace(chr(10), ' ')}{when}）")
@@ -302,10 +336,8 @@ def render_body(
                 )
                 + f"（{caption.get('language', '不明')}）"
             )
-    if question_url:
-        lines.append(f"- 読み方の確認: {question_url}")  # 別のリポジトリの Issue になりうるので、番号だけにしない
-    elif question_issue:
-        lines.append(f"- 読み方の確認: #{question_issue}")
+    if question_issue or question_url:
+        lines.append(question_line(question_issue, question_url))
     lines += ["", "## 対象", ""]
     for a in plan["articles"]:
         if a.get("target"):
@@ -327,20 +359,58 @@ def body_kind(body: str) -> str:
     return "url" if any(x.startswith("- 出どころ: http") for x in lines) else "pdf"
 
 
-def list_issues(repo: str | None) -> list[dict]:
-    """リポジトリのサマリー Issue（閉じたものも含む。新しい順に、Issue 1000件までを見る）。"""
+LIST_FIELDS = "number,title,url,createdAt,updatedAt,body,state,parent"
+MAX_COMMENT_READS = 20  # コメントを1件ずつ取る上限。これより多く変わっていたら、まとめて取るほうが速い
+
+
+def _gh_json(args: list[str], repo: str | None) -> object:
     out = subprocess.run(
-        [
-            *("gh", "issue", "list", *post_references.repo_flag(repo)),
-            *("--state", "all", "--limit", "1000", "--json", "number,title,url,createdAt,body,state"),
-        ],
+        ["gh", "issue", *args, *post_references.repo_flag(repo)],
         capture_output=True,
         text=True,
         encoding="utf-8",
         check=True,
         timeout=30,
     )
-    return [i for i in json.loads(out.stdout) if i["title"].startswith(TITLE_PREFIX)]
+    return json.loads(out.stdout)
+
+
+def _chat_notes(comments: list[dict] | None) -> int:
+    return sum(issue_io.CHAT_NOTE_MARK in (c.get("body") or "") for c in comments or [])
+
+
+def list_issues(repo: str | None, known: Iterable[dict] = ()) -> list[dict]:
+    """リポジトリのサマリー Issue（閉じたものも含む。新しい順に、Issue 1000件までを見る）。
+
+    コメントの本文は持ち回らず、チャットで残した数（chat_notes）だけ残す（一覧の吹き出しに出す）。
+    全件の本文を取ると十数秒かかるので、known（前回の結果）と更新日時が同じ Issue は、前回の数を使い、
+    変わったものだけ取る（コメントが付くと、Issue の更新日時も変わる）。
+    """
+
+    def listed(fields: str) -> list[dict]:
+        rows = _gh_json(["list", "--state", "all", "--limit", "1000", "--json", fields], repo)
+        return [i for i in rows if issue_io.is_digest_title(i["title"])]
+
+    counts = {(i["url"], i["updatedAt"]): i["chat_notes"] for i in known if i.get("updatedAt") and "chat_notes" in i}
+    if counts:
+        found = listed(LIST_FIELDS)
+        changed = [i for i in found if (i["url"], i["updatedAt"]) not in counts]
+        if len(changed) <= MAX_COMMENT_READS:
+            for i in found:
+                i["chat_notes"] = counts.get((i["url"], i["updatedAt"]), 0)
+
+            def read(i: dict) -> None:
+                i["chat_notes"] = _chat_notes(
+                    _gh_json(["view", str(i["number"]), "--json", "comments"], repo)["comments"]
+                )
+
+            with ThreadPoolExecutor(4) as pool:
+                list(pool.map(read, changed))  # 1件でも失敗したら、投げる（間違った数を残さない）
+            return found
+    found = listed(f"{LIST_FIELDS},comments")
+    for i in found:
+        i["chat_notes"] = _chat_notes(i.pop("comments", None))
+    return found
 
 
 def render_link_comment(url: str) -> str:
@@ -386,6 +456,9 @@ def ensure(
         if question_issue and repo:  # 前回、URL のコメントに失敗していたときのやり直し（あれば何もしない）
             posted = announce(question_issue, issue_url(repo, found))
         update_body(repo, found, keywords, essentials, note)
+        continuation.attach_digest(
+            plan_dir, repo, found
+        )  # 前回、親につなげなかったときのやり直し（付け終えていれば何もしない）
         return Digest(found, repo, posted, tuple(apply_labels(repo, found, labels or [])))
     repo = repo_guard.digest_repo()
     repo_guard.require_private(allow_public, repo)
@@ -394,20 +467,28 @@ def ensure(
     source = json.loads(src_path.read_text(encoding="utf-8")) if src_path.is_file() else None
     q_url = question_issue_url(question_issue) if question_issue else None
     link = read_link(plan_dir)
-    cmd = ["gh", "issue", "create", *post_references.repo_flag(repo), "--title", f"{TITLE_PREFIX}{title}"]
-    out = subprocess.run(
-        [*cmd, "--body-file", "-"],
-        input=render_body(plan, source, question_issue, q_url, keywords, essentials, link, note),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=True,
-    )
-    created_repo, number = parse_issue_url(out.stdout.strip().splitlines()[-1])
+    created = find_created(repo, question_line(question_issue, q_url)) if question_issue else None
+    if created is None:
+        cmd = ["gh", "issue", "create", *post_references.repo_flag(repo), "--title", issue_io.digest_title(title)]
+        out = subprocess.run(
+            [*cmd, "--body-file", "-"],
+            input=render_body(
+                plan, source, question_issue, q_url, keywords, essentials, link, note, continuation.read(plan_dir)
+            ),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+        )
+        created = parse_issue_url(out.stdout.strip().splitlines()[-1])
+    created_repo, number = created
     (plan_dir / "digest.json").write_text(
         json.dumps({"issue": number, "repo": created_repo}) + "\n", encoding="utf-8", newline="\n"
     )
     posted = announce(question_issue, issue_url(created_repo, number)) if question_issue else True
+    continuation.attach_digest(
+        plan_dir, created_repo, number
+    )  # 作ってから親につなぐ（失敗しても、サマリー Issue はできている）
     return Digest(number, created_repo, posted, tuple(apply_labels(created_repo, number, labels or [])))
 
 

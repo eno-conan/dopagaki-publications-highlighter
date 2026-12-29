@@ -306,3 +306,21 @@ def test_a_request_resent_during_conversion_keeps_the_new_one(tmp_path):
 
     assert web_to_pdf.convert_pending(inbox, output, converter) == []
     assert not (inbox / "a.pdf").exists() and "new" in mark.read_text(encoding="utf-8")
+
+
+def test_convert_with_several_urls_records_where_each_url_starts(tmp_path, monkeypatch):
+    """つないだ PDF の中で、各 URL が何ページ目から始まるかを source.json に残す（分け方の区切りに使う。#187）。"""
+    monkeypatch.setattr(web_to_pdf, "is_public_host", lambda host: True)
+    pages = {"https://a.example/x": 3, "https://b.example/y": 2}
+
+    def fake_render(url, dest):
+        with pymupdf.open() as doc:
+            for _ in range(pages[url]):
+                doc.new_page()
+            doc.save(dest)
+
+    monkeypatch.setattr(web_to_pdf, "render", fake_render)
+    inbox, output = tmp_path / "inbox", tmp_path / "output"
+    web_to_pdf.convert("https://a.example/x", "ab", inbox, output, urls=list(pages))
+    source = json.loads((output / "url" / "ab" / "source.json").read_text(encoding="utf-8"))
+    assert source["starts"] == [1, 4]

@@ -6,7 +6,7 @@
 1. `read_answers.py --apply --wait` で、回答が揃い、「作業開始OK」が付くまで待つ（揃ったら articles.json と reading.json に写す。Issue はまだ閉じない）
 2. 続きを、ヘッドレスの Claude（`claude -p`）に任せる: 重要箇所の選定 → 参考文献の候補 → `pipeline.py`
    - 許可は、必要な操作だけに絞る（本文を読む・編集・Python の実行・gh の Issue 操作・Web検索）。コミットもプッシュもしない
-   - 経過は `<作業フォルダ>/claude-run.log` に残る（コミットしない）
+   - 経過は `<作業フォルダ>/claude-run.log` に残る（コミットしない。起動し直すと、前の回は `claude-run-<日時>.log` に残る）
 
 PC が起動していて、この見張りが動いている間だけ働く（ローカル限定）。セッションを開いている必要はない。
 「分け方を変えたい」が選ばれたとき、回答が矛盾しているまま待ち時間が過ぎたときは、Claude を起動せずに終わる。
@@ -15,12 +15,16 @@ PC が起動していて、この見張りが動いている間だけ働く（�
 from __future__ import annotations
 
 import argparse
+import contextlib
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
+from typing import TextIO
 
 import read_answers
 from core import repo_guard
+from core.proc import tie_to_me
 
 # 手順5。無人の作業は、コミットもプッシュもしない。リモート（コンテナ）には git の作業コピーが無いので、実績の表も作り直さない
 STEP5_LOCAL = (
@@ -41,7 +45,7 @@ ALLOWED_TOOLS = (
     "Bash(uv run python *)",
     "Bash(uv run --directory app python *)",
     "Bash(gh issue *)",
-    "Bash(gh api *)",
+    "Bash(gh label list*)",
     "Bash(git status*)",
     "Bash(git diff*)",
     "Bash(git log*)",
@@ -72,13 +76,14 @@ STEPS = """\
 2. 記事ごとに参考文献・関連リンクの候補を `references/<ID>.json` に書く（有益な順。docs/workflow.md の「参考文献を集める」）
    `reading.json` の `summary` があれば、対象の記事ごとに日本語の要約 `summaries/<ID>.json` も書く（docs/workflow.md の「日本語の要約を付ける」。「読みやすい形」に従う: `gist` に冒頭に出す結論（「要は」とは書かない）、段落は短く、要点は3〜5個で形をそろえる）
    仕上がり（`reading.json` の `output`）が `issue` か `both` のときは、資料のキーワード2〜3個と「これだけは」1〜3個を、`keywords.json` に書く（docs/workflow.md の「日本語の要約を付ける」）
+   `reading.json` の `translation` が true なら、対象のうち原文が英語の記事ごとに、全文の和訳 `translations/<ID>.md` も書く（docs/workflow.md の「全文の和訳を付ける」に従う。省かず、最後まで訳す。長い記事は、節の区切りで分けて、少しずつ書き足す）
 3. `uv run --directory app python pipeline.py --plan ../{plan_rel} --issue {issue_refs} --close` を実行する（問題が無ければ、Issue が閉じる。マーカーの未適用や投稿の失敗があれば閉じない）
    `reading.json` の `output` が `issue`（サマリーIssueのみ）のときは、PDF を作らない（`pipeline.py` が省く）。要約・参考文献は、別のサマリー Issue に載る
 4. 未適用のマーカーや、載せられなかったリンクがあれば直す
 {step5}
 6. 最後に、仕上がりと「人が見ること」を、日本語で短く報告する
 
-作業中に作る一時ファイル（本文の抜き出しや使い捨てのスクリプトなど）は、`work-gai/{book_name}/` に作る（.gitignore 済み。ほかの場所に作らない。手順3で Issue が閉じると、このフォルダは自動で消える）。
+作業中に作る一時ファイル（本文の抜き出しや使い捨てのスクリプトなど）は、`work-reading/{book_name}/` に作る（.gitignore 済み。ほかの場所に作らない。手順3で Issue が閉じると、このフォルダは自動で消える）。
 {comment_rule}
 {bash_rule}
 人の判断（分け方の承認・対象・読み方）は変えないこと。
@@ -98,7 +103,7 @@ BASH_RULE = (
     "Bash は、1回に1つのコマンドだけを実行する（`cd` や `&&`・`|`・`;` でつながない。許可されず、作業がそこで止まる）。"
     "`app/` のスクリプトは、リポジトリ直下から `uv run --directory app python <スクリプト> ...` で動かす"
     "（引数のパスは `app/` からの相対。本文の抜き出しなどの使い捨てスクリプトは、上の一時フォルダに置き、"
-    "`uv run --directory app python ../work-gai/<本・号の名前>/<スクリプト>.py` で動かす）。ファイルの中身は Read で読む（cat・head は使わない）。"
+    "`uv run --directory app python ../work-reading/<本・号の名前>/<スクリプト>.py` で動かす）。ファイルの中身は Read で読む（cat・head は使わない）。"
 )
 
 PROMPT = PROMPT_HEAD + SPLIT_RULE + STEPS
@@ -173,13 +178,26 @@ def claude_command(prompt: str) -> list[str]:
     ]  # fmt: skip
 
 
+def open_log(log: Path) -> TextIO:
+    """経過のログを、新しく開く。前の回のものは消さず、`<名前>-<最後に書いた日時>.log` に退避する（落ちた原因を追うため）。"""
+    with contextlib.suppress(OSError):  # 前の回が無い、または退避できない（Windows で開かれている）。作業は止めない
+        stem = f"{log.stem}-{datetime.fromtimestamp(log.stat().st_mtime):%Y%m%d-%H%M%S}"
+        kept, n = log.with_name(f"{stem}.log"), 2
+        while kept.exists():
+            kept, n = log.with_name(f"{stem}-{n}.log"), n + 1
+        log.rename(kept)
+    return log.open("w", encoding="utf-8")
+
+
 def launch_claude(plan: Path, issue: int, issue_refs: int | None = None) -> subprocess.Popen:
     """続きを進める Claude を、裏で起動する（終わるのを待たない）。経過は <作業フォルダ>/claude-run.log。"""
     root = Path(__file__).resolve().parent.parent
     cmd = claude_command(build_prompt(plan, issue, issue_refs or issue, root))
     log = plan.parent / "claude-run.log"
-    with log.open("w", encoding="utf-8") as f:
-        return subprocess.Popen(cmd, cwd=root, stdout=f, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+    with open_log(log) as f:
+        proc = subprocess.Popen(cmd, cwd=root, stdout=f, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+    tie_to_me(proc)
+    return proc
 
 
 def launch_change_review(plan: Path, issue: int, issue_refs: int | None = None) -> subprocess.Popen:
@@ -187,8 +205,10 @@ def launch_change_review(plan: Path, issue: int, issue_refs: int | None = None) 
     root = Path(__file__).resolve().parent.parent
     cmd = claude_command(build_change_prompt(plan, issue, issue_refs or issue, root))
     log = plan.parent / "claude-change.log"
-    with log.open("w", encoding="utf-8") as f:
-        return subprocess.Popen(cmd, cwd=root, stdout=f, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+    with open_log(log) as f:
+        proc = subprocess.Popen(cmd, cwd=root, stdout=f, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+    tie_to_me(proc)
+    return proc
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -228,8 +248,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     log = args.plan.parent / "claude-run.log"
     print(f"Claude を起動します。経過: {log}")
-    with log.open("w", encoding="utf-8") as f:
-        return subprocess.run(cmd, cwd=root, stdout=f, stderr=subprocess.STDOUT, text=True, encoding="utf-8").returncode
+    with open_log(log) as f:
+        return subprocess.run(
+            cmd, cwd=root, stdout=f, stderr=subprocess.STDOUT, text=True, encoding="utf-8", check=False
+        ).returncode
 
 
 if __name__ == "__main__":

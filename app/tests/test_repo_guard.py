@@ -123,6 +123,25 @@ def test_ask_issue_create_refuses_on_public(monkeypatch, tmp_path, capsys):
     assert called == []  # gh issue create は呼ばれない
 
 
+@pytest.mark.parametrize("fails", [False, True])
+def test_only_a_created_question_removes_the_pending_mark(monkeypatch, tmp_path, fails):
+    plan = tmp_path / "articles.json"
+    plan.write_text(PLAN, encoding="utf-8")
+    mark = tmp_path / "claude-plan-pending"
+    mark.touch()
+
+    def run(cmd, **kwargs):
+        if fails:
+            raise subprocess.CalledProcessError(1, cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="https://github.com/a/b/issues/5\n")
+
+    monkeypatch.setattr(repo_guard, "require_private", lambda allow=False: None)
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(ask_issue.continuation, "attach_question", lambda *a: None)
+    assert ask_issue.main(["--plan", str(plan), "--title", "t", "--create"]) == int(fails)
+    assert mark.exists() is fails
+
+
 def test_ask_issue_preview_does_not_check(monkeypatch, tmp_path, capsys):
     public(monkeypatch)
     plan = tmp_path / "articles.json"

@@ -131,9 +131,23 @@ def extract_ranges(pdf: Path, ranges: list[tuple[int, int]], out: Path) -> int:
         src.close()
 
 
+def require_approval(plan: dict) -> None:
+    """分け方を人が承認していない資料は、止める（AGENTS.md「人の判断」）。
+
+    `split` があるのは、書籍と、記事を合体した雑誌など。無い資料（合体していない雑誌）は、承認が要らない。
+    """
+    split = plan.get("split")
+    if split is not None and not split.get("approved"):
+        raise ValueError(
+            "分け方が承認されていません（articles.json の split.approved が空）。"
+            "人の承認を得て、反映してから実行してください"
+        )
+
+
 def split_plan(plan_path: Path, only: list[str]) -> int:
     """articles.json（plan_issue.py の出力）で「対象」にした記事を、まとめて切り出す。"""
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    require_approval(plan)
     pdf = plan_path.parent / plan["pdf"]
     if not pdf.is_file():
         raise ValueError(f"元PDF が見つかりません: {pdf}")

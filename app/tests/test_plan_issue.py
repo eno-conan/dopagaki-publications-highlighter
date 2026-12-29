@@ -374,11 +374,19 @@ def test_join_errors(tmp_path, capsys):
     assert "2つ以上" in capsys.readouterr().err
 
 
+def approve(plan: Path) -> None:
+    """人が分け方を承認して、反映した状態にする。"""
+    data = json.loads(plan.read_text(encoding="utf-8"))
+    data["split"]["approved"] = [a["id"] for a in data["articles"]]
+    plan.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
 def test_joined_article_is_split_with_only_its_pages(tmp_path):
     import split_pdf
 
     pdf = make_issue(tmp_path / "号.pdf")
     assert plan_issue.main(["--pdf", str(pdf), "--join", "p3-5", "p8-9", "--include", "p3-9j"]) == 0
+    approve(tmp_path / "articles.json")
     assert split_pdf.main(["--plan", str(tmp_path / "articles.json")]) == 0
     out = next((tmp_path / "分割").glob("*.pdf"))
     doc = pymupdf.open(out)
@@ -546,6 +554,7 @@ def test_build_issue_whole_pdf_as_one_article_with_original_in_subfolder(tmp_pat
     assert plan_issue.main(["--pdf", str(pdf), "--out", str(plan), "--include", "p1-10"]) == 0
     item = {"page": 3, "text": "本文です", "category": "definition"}
     write_highlights(tmp_path / "highlights" / "p1-10.json", [item])
+    approve(plan)
     assert build_issue.main(["--plan", str(plan)]) == 0
     assert (tmp_path / "マーカー付き" / "全文.pdf").exists()
     assert (tmp_path / "分割" / "全文.pdf").exists()
@@ -665,6 +674,45 @@ def test_front_and_back_matter_words_cover_about_the_book_and_profile():
         assert plan_issue.is_matter(plan_issue.Article("p1", title, "章", 1, 1, 500, "ok"))
 
 
+@pytest.mark.parametrize(
+    "title",
+    ["第5章 著者の視点", "第7章　広告配信の仕組み", "第1章 目次構造の設計", "Chapter 4 Indexing", "3章 はじめに学ぶ型"],
+)
+def test_numbered_chapter_is_content_even_with_matter_words(title):
+    """章の番号で始まる題は本編。題の途中に「著者」「広告」などがあっても、本編でない部分にしない（#229）。"""
+    assert not plan_issue.is_matter(plan_issue.Article("p1", title, "章", 1, 1, 500, "ok"))
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "電子版奥付",
+        "監訳者まえがき",
+        "訳者あとがき",
+        "Appendix A 各パラメータの設定値",
+        "付録A-ミュータント抑制ルール一覧",
+    ],
+)
+def test_matter_titles_seen_in_books_stay_matter(title):
+    """実際の本で本編でない部分だった題は、今までどおり本編でない部分。"""
+    assert plan_issue.is_matter(plan_issue.Article("p1", title, "章", 1, 1, 500, "ok"))
+
+
+def test_auto_merge_includes_numbered_chapter_with_matter_word():
+    """「広告」を含む本編の章で、合体が途切れない。"""
+    mk = lambda t, f, last: plan_issue.Article(plan_issue.article_id(f, last), t, "章", f, last, 500, "ok")  # noqa: E731
+    arts = [mk("第1章", 1, 10), mk("第2章 広告配信の仕組み", 11, 20), mk("第3章", 21, 40)]
+    assert plan_issue.plan_auto_merge(arts) == [["p1-10", "p11-20", "p21-40"]]
+
+
+def test_issue_proposes_numbered_chapter_with_matter_word_as_target():
+    """Issue で対象（★）を提案するときも、同じ判定を使う。"""
+    import ask_issue
+
+    arts = [{"id": "p1-30", "title": "第5章 著者の視点", "first": 1, "last": 30, "chars": 5000, "readable": "ok"}]
+    assert ask_issue.recommended_ids(arts) == ["p1-30"]
+
+
 # Web ページ（output/url/<名前>/）の分け方: 10ページ以下は分けない。超えるときは、見出しで5ページ以上ごと（#187）
 def make_web(tmp_path: Path, pages: int, toc: list[list]) -> Path:
     folder = tmp_path / "url" / "記事"
@@ -707,3 +755,77 @@ def test_long_web_page_prefers_the_bigger_heading_as_the_break(tmp_path):
 def test_long_web_page_without_headings_stays_one_article(tmp_path):
     pdf = make_web(tmp_path, 12, [])
     assert web_ranges(pdf) == [(1, 12, "記事")]
+
+
+# 本文でない部分・付録は別の記事にして（対象外は人が決める）、10ページの数え方は本文だけにする。
+# URL の境目では必ず区切る（#187）
+def web_plan(pdf: Path, starts: list[int] | None = None) -> list[tuple[int, int, str]]:
+    with pymupdf.open(pdf) as doc:
+        return [(a.first, a.last, a.title) for a in plan_issue.web_articles(doc, "記事", starts)]
+
+
+def test_web_site_chrome_after_the_body_becomes_its_own_article_and_is_not_counted(tmp_path):
+    toc = [[1, "本文", 1], [1, "中ほど", 5], [1, "サイドバー", 9]]
+    pdf = make_web(tmp_path, 12, toc)
+    # 本文は8ページ（10ページ以下）なので分けない。9ページ目からは本文でない部分
+    assert web_plan(pdf) == [(1, 8, "本文"), (9, 12, "本文でない部分")]
+    with pymupdf.open(pdf) as doc:
+        matter = plan_issue.web_articles(doc, "記事")[1]
+    assert plan_issue.is_matter(matter) and matter.target is None  # 対象外は提案だけ。決めるのは人
+
+
+def test_web_appendix_is_proposed_as_matter_with_its_own_title(tmp_path):
+    pdf = make_web(tmp_path, 12, [[1, "本文", 1], [1, "付録", 9]])
+    assert web_plan(pdf) == [(1, 8, "本文"), (9, 12, "付録")]
+
+
+def test_web_matter_heading_on_the_first_page_is_ignored(tmp_path):
+    pdf = make_web(tmp_path, 8, [[1, "Cookie の案内", 1], [1, "本文", 2]])
+    assert web_plan(pdf) == [(1, 8, "記事")]
+
+
+def test_web_urls_are_split_at_their_boundaries_even_when_short(tmp_path):
+    pdf = make_web(tmp_path, 9, [[1, "A記事", 1], [1, "B記事", 5]])
+    assert web_plan(pdf, [1, 5]) == [(1, 4, "A記事"), (5, 9, "B記事")]  # 5ページ未満でも区切る
+
+
+def test_web_long_url_is_split_by_headings_only_inside_its_own_range(tmp_path):
+    toc = [[1, "A記事", 1], [1, "B記事", 4], [1, "Bの後半", 11]]
+    pdf = make_web(tmp_path, 20, toc)
+    assert web_plan(pdf, [1, 4]) == [(1, 3, "A記事"), (4, 10, "B記事"), (11, 20, "Bの後半")]
+
+
+def test_web_main_reads_url_starts_from_source_json(tmp_path):
+    pdf = make_web(tmp_path, 9, [[1, "A記事", 1], [1, "B記事", 5]])
+    (pdf.parent / "source.json").write_text('{"url": "https://a.example/", "starts": [1, 5]}', encoding="utf-8")
+    assert web_ranges(pdf) == [(1, 4, "A記事"), (5, 9, "B記事")]
+
+
+@pytest.mark.parametrize("command", ["build_issue", "split_pdf", "pipeline"])
+def test_unapproved_split_cuts_nothing(tmp_path, monkeypatch, capsys, command):
+    """分け方を人が承認していない（split.approved が空）資料は、切り出さない（AGENTS.md「人の判断」）。"""
+    import build_issue
+    import pipeline
+
+    monkeypatch.setattr(pipeline.records_table, "main", lambda argv: 0)  # 本物の docs/records.md を書き直さない
+    monkeypatch.setattr(pipeline.reference_domains, "run", lambda: None)
+    pdf = make_issue(tmp_path / "号.pdf")
+    plan = tmp_path / "articles.json"
+    assert plan_issue.main(["--pdf", str(pdf), "--include", "p3-5"]) == 0
+    write_highlights(tmp_path / "highlights" / "p3-5.json", [{"page": 1, "text": "本文です", "category": "definition"}])
+    data = json.loads(plan.read_text(encoding="utf-8"))
+    data["split"] = {"unit": "book", "approved": []}
+    plan.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    main = {"build_issue": build_issue.main, "split_pdf": split_pdf.main, "pipeline": pipeline.main}[command]
+    capsys.readouterr()
+
+    assert main(["--plan", str(plan)]) == 1
+    assert "承認されていません" in capsys.readouterr().err
+    assert not (tmp_path / "分割").exists()
+    assert not (tmp_path / "マーカー付き").exists()
+
+    data["split"]["approved"] = [a["id"] for a in data["articles"]]
+    plan.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    if command != "pipeline":  # pipeline は、このあと参考文献の確認まで進むので、ここでは切り出しだけ確かめる
+        assert main(["--plan", str(plan)]) == 0
+        assert (tmp_path / "分割" / "第1特集.pdf").exists()

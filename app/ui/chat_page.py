@@ -15,22 +15,43 @@ from ui import related_page
 CSS = """
 .bhead .cissue{flex:none;min-height:var(--control)}  /* 「よむ」のカードのサマリー Issue。下の段では、タイトルの文字の左端にそろえる（.bttl .src と同じ） */
 @media (max-width:767px){.bhead .bttl:has(~.cissue){flex-basis:100%} .bhead .bttl~.cissue{margin-left:calc(var(--s4) + var(--s1))}}  /* 狭い幅では、タイトルに幅いっぱいを使わせ、リンクは下の段に */
-.crumb{margin-bottom:var(--s2)}
+.cstick{position:sticky;top:57px;z-index:9;background:var(--canvas);margin-bottom:var(--s4);padding-top:var(--s2);box-shadow:0 calc(-100vmax) 0 100vmax var(--canvas),0 calc(1px - 100vmax) 0 100vmax var(--border)}  /* 背景と下の細い線を、画面の幅いっぱいに広げる（上と左右に影を伸ばし、下は枠のぴったり下の1pxだけ線にする。枠の幅だけだと、後ろを通るカードの影が両端にはみ出して、縦線に見える）。「よむに戻る」〜冒頭のひとことは、スクロールしても、上のナビの下に残す（ナビの高さ 56px + 罫線 1px） */
+.cstick .chead{margin-bottom:var(--s2)}
+@media (max-height:600px){.cstick{position:static}}  /* 画面が低いと、固定した枠が本文を隠すので、固定しない */
+.crumb{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s1) var(--s3);margin-bottom:var(--s2)}  /* 左は「よむに戻る」、右端はアクセス回数（ピン止めのボタンの右端とそろう） */
+.cvisits{font-size:14px;color:var(--text-2)}
+.cvisits[hidden]{display:none}
 .crumb a{display:inline-flex;align-items:center;gap:var(--s1)}
 .chead{margin-bottom:var(--s4)}  /* 見出しは資料名（読み込めるまでは「詳細を確認」） */
 .chead h1{font-size:24px;line-height:1.5;overflow-wrap:anywhere}
-.ctitle{display:flex;flex-direction:column;align-items:flex-start;gap:var(--s2);margin-top:var(--s1)}  /* 1段目は出どころ（分類）、2段目はサマリー Issue の操作 */
+.chtop{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:var(--s2) var(--s3)}  /* ピン止めのボタンは、タイトルの右（狭い幅では下の段） */
+.chtop h1{flex:1 1 20ch;min-width:0;margin:0}
+.cpinbtn[hidden]{display:none}
+.cpinbtn.on{background:var(--accent-bg);border-color:var(--primary)}
+.cpinbtn.on svg.i{fill:currentColor}
+#cpinmsg:empty{display:none}
+.ctitle{display:flex;flex-direction:column;align-items:flex-start;gap:var(--s3);margin-top:var(--s3)}  /* 1段目は出どころ（分類）、2段目はサマリー Issue の操作 */
+.cissuerow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}  /* 「Close」と「SubIssue」は、横に並べる */
 .cissuerow:empty{display:none}
+.csrcrow{display:flex;align-items:flex-start;gap:var(--s2);flex-wrap:wrap}  /* 出どころのバッジの右に、共有した URL（1件はドメインだけ、複数は見出しと一覧） */
+.csrc{display:flex;flex-direction:column;gap:var(--s1);min-width:0;font-size:14px}
+.csrc .csrchead,.csrc .csrmore{margin:0;font-size:12px;color:var(--text-2)}
+.csrlist{margin:0;padding:0;list-style:none;display:grid;gap:var(--s1);overflow-wrap:anywhere}
+.csrlist small{color:var(--text-2)}
+.csrc a{display:inline-flex;align-items:center;gap:var(--s1)}
 .chead h1 .cnum{margin-left:var(--s2);color:var(--text-2);font-size:16px;font-weight:400;white-space:nowrap;text-decoration:underline}  /* 番号は、見出しより控えめに。下線で、押せると分かる */
 .ctitle:empty{display:none}
 #cimsg:empty{display:none}.clead{margin-top:var(--s3);white-space:pre-line}  /* このページで何ができるかを、ひとことで */
 .clead[hidden]{display:none}
-.cref>h2,.copt>h2{font-size:16px}
-.copt{margin-top:var(--s5)}  /* 主役は「要約」。任意の2つは「さらに理解する」にまとめ、閉じて置く */
-.cref>.ccard,.copt>.ccard{margin-top:var(--s3)}
-.ccard.cgroup{padding-top:0;padding-bottom:0}  /* 3つの行は、1枚のカードにまとめて、ひとまとまりに見せる */
-.cfold+.cfold{border-top:1px solid var(--border-subtle)}
-#csum,#crefs{min-width:0}
+.cref>h2,.cfam>h2{font-size:16px}
+.cfam[hidden]{display:none}
+.cfam .cflab{margin:0 0 var(--s1);font-size:12px;color:var(--text-2)}  /* 続きの元／続き */
+.cfam .cflist{margin:0 0 var(--s3);padding:0;list-style:none;display:grid;gap:var(--s1);overflow-wrap:anywhere}
+.cfam .cflist:last-child,.cfam .cfmsg:last-child{margin-bottom:0}
+.cfam a{display:inline-flex;align-items:center;gap:var(--s1)}
+.cref>.ccard,.cfam>.ccard{margin-top:var(--s3)}
+.cfam:not([hidden])+.cref{margin-top:var(--s5)}  /* 見出しの上（前のまとまりとの間）は、下（自分のカードとの間）より広く */
+#csum,#cfull,#crefs{min-width:0}
 #csum .md>p:first-child{font-weight:700}  /* 先頭の1文（結論）を目立たせる */
 #csum .spoints li::marker{color:var(--link);font-weight:700}
 #crefs{margin-top:var(--s3);padding-top:var(--s3);border-top:1px solid var(--border-subtle)}  /* 参考文献は要約の一部: 同じカードの中。狭い幅では下に */
@@ -39,13 +60,6 @@ CSS = """
   .csplit.two{display:grid;grid-template-columns:minmax(0,42em) minmax(0,1fr);gap:var(--s5)}
   .csplit.two #crefs{margin:0;padding:0 0 0 var(--s4);border-top:0;border-left:1px solid var(--border-subtle)}
 }
-.cfold[open]{padding-bottom:var(--s4)}
-.cfold[hidden]{display:none}
-.cfold>summary{display:flex;align-items:center;gap:var(--s3);padding:var(--s3) 0;cursor:pointer;list-style:none}
-.cfold>summary::-webkit-details-marker{display:none}
-.cfold>summary h3{font-size:14px}
-.cicon{display:flex;flex:none;align-items:center;justify-content:center;width:var(--control);height:var(--control);border-radius:var(--r-base);background:var(--accent-bg);color:var(--link)}
-.cft{display:flex;flex-direction:column;min-width:0}
 .cref .sitem:first-child{border-top:0;padding-top:0}
 .cref .sitem:last-child{padding-bottom:0}
 #crefs .dfiles{margin-top:0}
@@ -67,6 +81,12 @@ CSS = """
 .cmsg .md p{margin:0 0 var(--s2)}
 .cmsg .md>:last-child{margin-bottom:0}
 .cwho{display:block;font-size:12px;font-weight:700;color:var(--text-2);margin-bottom:var(--s1)}
+.cparts{margin-top:var(--s3);padding-top:var(--s3);border-top:1px solid var(--border-subtle)}  /* 答えの下の、コメントの部品の候補 */
+.cparts ul{list-style:none;margin:var(--s1) 0 0;padding:0;display:flex;flex-direction:column;gap:var(--s2)}
+.cpart{padding:var(--s2) var(--s3);border-radius:var(--r-base);background:var(--subtle)}
+.cpart .cwho{margin-bottom:0}
+.cpart p{margin:var(--s1) 0 var(--s2);overflow-wrap:anywhere}
+.cpart.evidence p{padding-left:var(--s3);border-left:2px solid var(--border)}  /* 引用は、本文と見分けがつくよう、左に線 */
 .cwait{display:flex;align-items:center;gap:var(--s2);margin-top:var(--s3);color:var(--text-2)}
 .cwait[hidden]{display:none}
 .cwait.card{display:block;max-width:42em;padding:var(--s3);border-radius:var(--r-card);background:var(--surface);box-shadow:var(--shadow-card)}
@@ -81,6 +101,41 @@ CSS = """
 .cmarks i:nth-child(3)::after{width:80%;animation-delay:1.8s}
 @keyframes csweep{0%{width:0}90%{opacity:1}100%{opacity:0}}
 .cstop .row{justify-content:center}
+/* 「さらに理解する」（質問・動画・過去の資料）は、画面の右下に固定し、中をタブで切り替える（モーダルにしない: 開いたまま、要約や全文を読んで写せる）。閉じているときは summary がボタン、開くとパネルの見出しになる。上のナビ（z-index 10）の設定のメニューより下に置く */
+.cdock{--dock-h:50dvh;position:fixed;right:var(--s3);bottom:var(--s3);z-index:9}
+.cdock>summary{display:flex;align-items:center;gap:var(--s2);height:var(--s6);padding:0 var(--s3);cursor:pointer;list-style:none;font-weight:700}
+.cdock>summary::-webkit-details-marker{display:none}
+.cdock:not([open])>summary{border:1px solid transparent;border-radius:var(--r-card);background:var(--primary);color:var(--on-primary);box-shadow:var(--shadow-float)}
+.cdock:not([open])>summary:hover{background:var(--primary-pressed)}
+.cdock:not([open]) #cdtitle,.cdock:not([open]) .cdx,.cdock[open] #cdopen{display:none}
+#cdtitle{font-size:14px}
+.cdx{margin-left:auto}
+.cdock[open]{width:max(360px,calc(100vw / 3));height:var(--dock-h);box-sizing:border-box;border:1px solid var(--border);border-radius:var(--r-card);background:var(--surface);box-shadow:var(--shadow-float)}  /* 答えの Markdown を読むので、画面の幅の3分の1・高さの半分（人の指示）。1024px 以上の幅で、要約（42em）に重ならない */
+.cdock[open].wide{--dock-h:75dvh;width:max(540px,50vw)}  /* 幅も高さも、ふだんの1.5倍（人の指示）。540px は、ふだんの下限 360px の1.5倍 */
+.cdock[open]>summary{border-bottom:1px solid var(--border-subtle)}
+#cwide{position:absolute;top:calc((var(--s6) - var(--s4)) / 2);right:var(--s6)}  /* 見出し（押すと閉じる）の中には、ボタンを入れ子にできないので、上に重ねる */
+.cdock[open],.cdock[open] :is(.btn,#cdtitle,h4,h5,.md h6){font-size:12px}  /* パネルの中は、ページより1段階小さい字（人の指示）。閉じたときのボタンは、そのまま */
+.cdock[open] :is(.stitle,.md h3){font-size:14px}
+.cdock .cdtabs{margin:0;padding:0 var(--s2)}
+.cdtabs .ctab[hidden],.cnew[hidden],.cdpane[hidden],.cdpane .row[hidden]{display:none}
+.cnew{margin-left:var(--s1);font-size:12px;color:var(--link)}
+.cdpane{box-sizing:border-box;border-radius:0 0 var(--r-card) var(--r-card);height:calc(var(--dock-h) - var(--s6) - var(--control) - 4px);overflow-y:auto;overscroll-behavior:contain;padding:var(--s3)}
+.cdpane .clhead{margin-top:0}
+.cdpane .clog{max-height:none;overscroll-behavior:auto}  /* やり取りは、パネル全体を使って読む（スクロールするのは .cdpane。二重にしない） */
+.cdpane #cq{min-height:8em;height:8em}
+#cform{position:sticky;bottom:calc(-1 * var(--s3));z-index:1;margin:0 calc(-1 * var(--s3));padding:var(--s2) var(--s3);background:var(--surface)}  /* 長い答えを読んでいても、入力欄は下に残す */
+.cdpane .clog:not(:empty)~#cform #chint{display:none}  /* 貼り付けの説明は、はじめだけ。やり取りが始まったら、読む場所を広げる */
+.cdpane .clog:not(:empty)~#cform{border-top:1px solid var(--border-subtle);margin-top:var(--s3)}
+body:has(.cdock) footer{padding-bottom:calc(var(--s6) + var(--s5))}  /* ページの最後の行が、ボタンの下に隠れたままにならないように */
+body:has(.cdock:not([open])) .toasts{bottom:calc(var(--s3) + var(--s6) + var(--s2))}  /* お知らせは、ボタンの上に */
+body:has(.cdock[open]) .toasts{top:calc(56px + var(--s2));bottom:auto}  /* 開いているときは、パネルを隠さないよう、上のナビの下に */
+@media (max-width:767px){  /* 狭い幅では、下から出る。幅は画面いっぱい、高さは同じく半分 */
+  .cdock[open],.cdock[open].wide{--dock-h:50dvh;left:0;right:0;bottom:0;width:auto;border-width:1px 0 0;border-radius:var(--r-card) var(--r-card) 0 0}
+  .cdpane{border-radius:0}
+  #cwide{display:none}
+  body:has(.cdock[open]) .cstick{position:static}  /* 見出しの枠も固定したままだと、要約を読む場所が残らない */
+  body:has(.cdock[open]){padding-bottom:50dvh}  /* 要約の最後まで、パネルの上に送れるように */
+}
 .ccard{background:var(--surface);border-radius:var(--r-card);box-shadow:var(--shadow-card);padding:var(--s4);margin-top:var(--s4)}
 #cfiles .deliver{margin:0;padding:0;border:0}  /* 成果物は、1枚のカードそのもの */
 #cuse{margin-top:var(--s4)}
@@ -107,17 +162,28 @@ CSS = """
 .cpick legend{padding:0;font-weight:700}
 .cpick label{display:flex;align-items:flex-start;gap:var(--s2);cursor:pointer}
 #cdtext{min-height:14em;margin-top:0}
+.rtabs{display:flex;gap:var(--s1);border-bottom:1px solid var(--border)}  /* 「要約」と「全文」。見た目は、下書きのタブ（.ctabs）と同じ */
+.rtabs[hidden],.cfull[hidden]{display:none}
+#cfiles:not([hidden])~.cref .rtabs{margin-top:var(--s4)}
+.cfull>.hint{margin:0 0 var(--s3)}
+.rtabs .ctab{font-size:16px}  /* 「要約」の見出しの代わりなので、ほかの見出しと同じ大きさ */
+.cfull .md h3,.cfull .md h4{margin:var(--s4) 0 var(--s2);font-size:16px}
+.cfull .md>:first-child{margin-top:0}
 .ctabs{display:flex;gap:var(--s1);margin-top:var(--s3);border-bottom:1px solid var(--border)}  /* GitHub のコメント欄と同じ、Markdown とプレビューの切り替え */
 .ctab{height:var(--control);padding:0 var(--s3);border:0;border-bottom:2px solid transparent;background:none;color:var(--text-2);font:inherit;font-weight:700;cursor:pointer}
 .ctab[aria-selected=true]{color:var(--text);border-bottom-color:var(--link)}
 .ctab:hover{color:var(--text)}
+.cdbar{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);margin-top:var(--s3);border-bottom:1px solid var(--border)}  /* 左にタブ、右に、下書きそのものを直す操作 */
+.cdbar .ctabs{margin-top:0;border-bottom:0}
+#cdbox .cdact{justify-content:space-between;gap:var(--s4)}  /* 取り消しは左端、主の操作は右端（上の「聞く」と同じ軸）。押し間違えないよう離す */
 .cpane{margin-top:var(--s2)}
 .cpane[hidden]{display:none}
 .cprev{min-height:14em;padding:var(--s3);border:1px solid var(--border-subtle);border-radius:var(--r-base);overflow-wrap:anywhere;line-height:1.7}
 .cprev .md p{margin:0 0 var(--s2)}
-.vlen{border:0;padding:0;margin:var(--s3) 0 0;display:flex;flex-wrap:wrap;gap:var(--s3)}
+.vlen{border:0;padding:0;margin:var(--s3) 0 0;display:flex;flex-direction:column;align-items:flex-start;gap:var(--s1)}  /* 長さの3つは、縦に詰めて並べる（人の指示） */
 .vlen legend{font-weight:700;margin-bottom:var(--s1)}
-.vlen label{display:flex;align-items:center;gap:var(--s1);min-height:var(--control)}
+#vlen+label{display:block;margin-top:var(--s3)}  /* 次の欄は、長さの3つとは別のまとまり（近接） */
+.vlen label{display:flex;align-items:center;gap:var(--s1);min-height:var(--s4)}  /* 押せる高さは 24px（WCAG 2.5.8）を下回らせない */
 .vscene{border:1px solid var(--border-subtle);border-radius:var(--r-card);padding:var(--s3);margin-top:var(--s3);background:var(--subtle)}
 .vscene h5{font-size:14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s2)}
 .vscene .vfig{color:var(--text-2);margin-top:var(--s1);overflow-wrap:anywhere}
@@ -131,15 +197,20 @@ CSS = """
 """
 
 BODY = """
-<p class="crumb"><a href="/library"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>よむに戻る</a></p>
-<div class="chead"><h1 id="ch1">詳細を確認</h1><div id="ctitle" class="ctitle"></div><p id="cimsg" class="msg" role="status"></p><p id="clead" class="clead" hidden></p></div>
+<div class="cstick">
+<p class="crumb"><a href="/library"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>よむに戻る</a><span id="cvisits" class="cvisits" hidden></span></p>
+<div class="chead"><div class="chtop"><h1 id="ch1">詳細を確認</h1><button id="cpin" class="btn quiet cpinbtn" type="button" hidden></button></div><p id="cpinmsg" class="msg" role="status"></p><div id="ctitle" class="ctitle"></div><p id="cimsg" class="msg" role="status"></p><p id="clead" class="clead" hidden></p></div>
+</div>
 <div id="cstate"><p class="empty loading" role="status"><span class="spin" aria-hidden="true"></span> 読み込み中…</p></div>
 <div id="cmain" hidden>
 <div id="cfiles" class="ccard" hidden></div>
-<section class="cref" aria-labelledby="cref-h"><h2 id="cref-h">要約</h2><div id="csplit" class="ccard csplit"><div id="csum"></div><div id="crefs" hidden></div></div></section>
-<section class="copt" aria-labelledby="copt-h"><h2 id="copt-h">さらに理解する</h2>
-<div class="ccard cgroup">
-<details id="cqa" class="cfold"><summary><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l7 6.5-7 6.5"/></svg><span class="cicon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 20.5l1.4-4.8A8 8 0 1 1 21 12z"/><path d="M8.5 12h.01M12.5 12h.01M16.5 12h.01"/></svg></span><span class="cft"><h3>質問して確かめる</h3><span class="hint">分からないところを、会話で解消する</span></span></summary>
+<section id="cfamily" class="cfam" aria-labelledby="cfam-h" hidden><h2 id="cfam-h">つながり</h2><div id="cfambody" class="ccard"></div></section>
+<section class="cref" aria-labelledby="cref-h"><h2 id="cref-h">要約</h2><div id="rtabs" class="rtabs" role="tablist" aria-label="要約と全文" hidden><button id="rtab-s" class="ctab" type="button" role="tab" aria-selected="true" aria-controls="csum">要約</button><button id="rtab-f" class="ctab" type="button" role="tab" aria-selected="false" aria-controls="cfull" tabindex="-1">全文</button></div><div id="csplit" class="ccard csplit"><div id="csum"></div><div id="cfull" class="cfull" role="tabpanel" aria-labelledby="rtab-f" tabindex="0" hidden></div><div id="crefs" hidden></div></div></section>
+<div id="cuse" hidden></div>
+<details id="cqa" class="cdock"><summary><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 20.5l1.4-4.8A8 8 0 1 1 21 12z"/><path d="M8.5 12h.01M12.5 12h.01M16.5 12h.01"/></svg><span id="cdopen">さらに理解する</span><h2 id="cdtitle">さらに理解する</h2><svg class="i cdx" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></summary>
+<button id="cwide" class="btn small" type="button">広げる</button>
+<div id="cdtabs" class="ctabs cdtabs" role="tablist" aria-label="さらに理解する"><button id="dtab-q" class="ctab" type="button" role="tab" aria-selected="true" aria-controls="dpane-q">質問<span class="cnew" hidden>新着</span></button><button id="dtab-v" class="ctab" type="button" role="tab" aria-selected="false" aria-controls="vsec" tabindex="-1" hidden>動画<span class="cnew" hidden>新着</span></button><button id="dtab-r" class="ctab" type="button" role="tab" aria-selected="false" aria-controls="crel" tabindex="-1">過去の資料<span class="cnew" hidden>新着</span></button></div>
+<div id="dpane-q" class="cdpane" role="tabpanel" aria-labelledby="dtab-q"><h3 class="sr-only">質問して確かめる</h3>
 <div id="clhead" class="clhead" hidden><h4>やり取り</h4><button id="creset" class="btn small danger" type="button">やり取りを消す</button></div>
 <div id="clog" class="clog" role="log" aria-label="Claude とのやり取り" tabindex="0"></div>
 <div id="cwait" class="cwait" role="status" hidden></div>
@@ -157,21 +228,20 @@ BODY = """
 <p id="cpost-d" class="hint"></p>
 <p id="cdwait" class="cwait" role="status" tabindex="-1" hidden></p>
 <div id="cdbox" hidden>
-<div class="ctabs" role="tablist" aria-label="コメントの下書き"><button id="ctab-w" class="ctab" type="button" role="tab" aria-selected="true" aria-controls="cpane-w">Markdown</button><button id="ctab-p" class="ctab" type="button" role="tab" aria-selected="false" aria-controls="cpane-p" tabindex="-1">Preview</button></div>
-<div id="cpane-w" class="cpane" role="tabpanel" aria-labelledby="ctab-w"><label class="sr-only" for="cdtext">コメントの下書き（Markdown）</label><textarea id="cdtext" maxlength="20000" aria-describedby="cdtext-h"></textarea></div>
+<div class="cdbar"><div class="ctabs" role="tablist" aria-label="コメントの下書き"><button id="ctab-w" class="ctab" type="button" role="tab" aria-selected="true" aria-controls="cpane-w">Markdown</button><button id="ctab-p" class="ctab" type="button" role="tab" aria-selected="false" aria-controls="cpane-p" tabindex="-1">Preview</button></div><button id="credraft" class="btn small" type="button">まとめ直す</button></div>
+<div id="cpane-w" class="cpane" role="tabpanel" aria-labelledby="ctab-w"><label class="sr-only" for="cdtext">コメントの下書き（Markdown）</label><textarea id="cdtext" maxlength="20000"></textarea></div>
 <div id="cpane-p" class="cpane" role="tabpanel" aria-labelledby="ctab-p" tabindex="0" hidden><div id="cprev" class="cprev"></div></div>
-<p id="cdtext-h" class="hint">Claude がまとめた下書きです。直してかまいません。「Issueにコメントする」を押すまで、Issue には何も書きません。「コメントをやめる」と、下書きは消えます（やり取りは残ります）。</p>
 <fieldset id="cpick" class="cpick" aria-describedby="cpick-h" hidden><legend>Issue に残す画像</legend>
 <p id="cpick-h" class="hint">選んだ画像だけを、コメントの下に付けます（3枚まで）。選ばない画像は送りません。</p>
 <ul id="cpicks" class="cthumbs"></ul>
 <p id="cpick-w" class="hint" role="status"></p>
 </fieldset>
-<div class="row"><button id="cpostbtn" class="btn" type="button">Issueにコメントする</button><button id="cdcancel" class="btn quiet" type="button">コメントをやめる</button></div>
+<div class="row cdact"><button id="cdcancel" class="btn danger" type="button">コメントしない</button><button id="cpostbtn" class="btn" type="button">Issueにコメントする</button></div>
 </div>
 <p id="cpmsg" class="msg" role="status"></p>
 </section>
-</details>
-<details id="vsec" class="cfold" hidden><summary><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l7 6.5-7 6.5"/></svg><span class="cicon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z"/></svg></span><span class="cft"><h3>動画で広げる</h3><span class="hint">要約をもとに短い動画を作る</span></span></summary>
+</div>
+<div id="vsec" class="cdpane" role="tabpanel" aria-labelledby="dtab-v" hidden><h3 class="sr-only">動画で広げる</h3>
 <p class="hint">この資料の要約をもとに、理解を広げる短い動画（音声なし）を作ります。Claude が台本を作り、確かめて直してから、動画に書き出します。資料に無い内容には「資料の外の説明」の印が付くので、事実を確かめてください。</p>
 <fieldset id="vlen" class="vlen"><legend>長さ</legend></fieldset>
 <label for="vdir">広げたい方向（省略できます）</label>
@@ -193,16 +263,14 @@ BODY = """
 <p id="vstale" class="hint" hidden>台本を直したので、この動画は古いままです。書き出し直してください。</p>
 </div>
 <p id="vmsg" class="msg" role="status"></p>
-</details>
-<details id="crel" class="cfold"><summary><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l7 6.5-7 6.5"/></svg><span class="cicon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg></span><span class="cft"><h3>過去の資料とつなげる</h3><span class="hint">前に集めた Issue や会話から、近い話題を探す</span></span></summary>
+</div>
+<div id="crel" class="cdpane" role="tabpanel" aria-labelledby="dtab-r" hidden><h3 class="sr-only">過去の資料とつなげる</h3>
 <p class="hint">これまでの Issue（クローズ済みを含む。PC で動かす版では Claude Code の会話も）から、この資料と話題が近いものを、Claude が選びます（少し時間がかかります）。</p>
 <div class="row"><button id="crfind" class="btn" type="button">過去の資料を探す</button></div>
 <p id="crwait" class="cwait" role="status" tabindex="-1" hidden></p>
 <div id="crbody" tabindex="-1"></div>
-</details>
 </div>
-</section>
-<div id="cuse" hidden></div>
+</details>
 </div>"""
 
 SCRIPT = (
@@ -272,9 +340,55 @@ function payload(msgs){  // 画像は、直近の MAXIMG 枚だけを添える�
 }
 const pictures=ids=>ids&&ids.length?`<div class="cimgs">${ids.map((id,i)=>IMG[id]?`<img src="${IMG[id]}" alt="添付した画像${i+1}">`:'<span class="hint">（添付した画像は、このブラウザに残っていません）</span>').join('')}</div>`:'';
 const answered=()=>S.messages.some(m=>m.role==='assistant');
-function bubble(m){  // 答えの html は、サーバーが Markdown から作った（HTML は通さず、文字にしてある）
+// コメントの部品（結論・根拠・具体例）。足すと、下書きの末尾にこの形で入る。外すときは、同じ形が下書きに残っているものだけを消す
+const PKIND={conclusion:'結論',evidence:'根拠',example:'具体例'};
+const oneLine=t=>String(t).replace(/\\s*\\n\\s*/g,' ');  // 下書きの中で、1つの部品が空行で割れないように
+function partSource(p){return p.source==='summary'?'要約':p.page!=null?`資料 p.${p.page}`:'資料';}
+function partBlock(p){
+  const t=oneLine(p.text);
+  return p.kind==='evidence'?`> ${t}\\n> （${partSource(p)}）`:p.kind==='example'?`例（Claude が作った例）: ${t}`:t;
+}
+function blockAt(d,b){  // 下書きの中で、前後が空行（か端）になっている b の位置。無ければ -1
+  for(let i=d.indexOf(b);i>=0;i=d.indexOf(b,i+1)){
+    if((i===0||d.slice(i-2,i)==='\\n\\n')&&(i+b.length===d.length||d.slice(i+b.length,i+b.length+2)==='\\n\\n')) return i;
+  }
+  return -1;
+}
+const partAdded=p=>!!S.draft&&blockAt(S.draft,partBlock(p))>=0;
+const partName=p=>{const t=oneLine(p.text); return `${PKIND[p.kind]}（${t.length>14?t.slice(0,14)+'…':t}）`;};
+function partsHtml(m,i){  // サマリー Issue があるときだけ。答えの下に、候補を並べる
+  if(!(INFO&&INFO.digest_url)||!(m.parts||[]).length) return '';
+  const items=m.parts.map((p,j)=>`<li class="cpart ${esc(p.kind)}"><span class="cwho">${esc(PKIND[p.kind])}${p.kind==='evidence'?'（'+esc(partSource(p))+'）':p.kind==='example'?'（Claude が作った例）':''}</span><p>${esc(p.text)}</p><button type="button" class="btn small cpbtn" data-i="${i}" data-j="${j}"></button></li>`).join('');
+  return `<div class="cparts"><span class="cwho">コメントの部品の候補（足したものが、下書きに入ります）</span><ul>${items}</ul></div>`;
+}
+function refreshParts(){  // 足している・いないを、下書きから読み直す（押したボタンは作り直さず、フォーカスを保つ）
+  $('#clog').querySelectorAll('.cpbtn').forEach(b=>{
+    const p=(S.messages[b.dataset.i]||{}).parts; if(!p||!p[b.dataset.j]) return;
+    const q=p[b.dataset.j], on=partAdded(q), label=on?'下書きから外す':'下書きに足す';
+    if(b.textContent!==label) b.textContent=label;
+    b.setAttribute('aria-label',`${partName(q)}を${label}`);
+    b.classList.toggle('danger',on);  // 外すは、取り消しの操作（赤）
+  });
+}
+$('#clog').addEventListener('click',e=>{
+  const b=e.target.closest('.cpbtn'); if(!b) return;
+  const m=$('#cpmsg'), p=S.messages[b.dataset.i].parts[b.dataset.j], block=partBlock(p), name=partName(p);
+  if(BUSY){say(m,'err','Claude の処理が終わってから押してください'); return;}
+  const at=S.draft?blockAt(S.draft,block):-1;
+  if(at<0){
+    if(!S.draft) S.draftUpto=S.messages.length;  // この下書きに入るのは、ここまでのやり取り
+    S.draft=S.draft?S.draft.replace(/\\s+$/,'')+'\\n\\n'+block:block;
+    say(m,'info',`${name}を下書きに足しました。`);
+  }else{
+    const before=S.draft.slice(0,at).replace(/\\n+$/,''), after=S.draft.slice(at+block.length).replace(/^\\n+/,'');
+    S.draft=before&&after?before+'\\n\\n'+after:before+after;
+    say(m,'info',`${name}を下書きから外しました。`);
+  }
+  save(); drawLog(); b.focus();
+});
+function bubble(m,i){  // 答えの html は、サーバーが Markdown から作った（HTML は通さず、文字にしてある）
   return m.role==='user'?`<div class="cmsg user"><span class="cwho">あなた</span>${esc(m.text)}${pictures(m.imgs)}</div>`
-    :`<div class="cmsg assistant"><span class="cwho">Claude</span><div class="md">${m.html||esc(m.text)}</div></div>`;
+    :`<div class="cmsg assistant"><span class="cwho">Claude</span><div class="md">${m.html||esc(m.text)}</div>${partsHtml(m,i)}</div>`;
 }
 const picked=()=>(S.picked||[]).filter(id=>IMG[id]&&S.messages.some(m=>(m.imgs||[]).includes(id)));
 function drawPicks(){  // 下書きに残せる画像（やり取りに添えたもの）。はじめは、どれも選ばない
@@ -301,7 +415,7 @@ function drawDone(){  // どこまでサマリー Issue にコメントしたか
 }
 function drawLog(){
   const log=$('#clog'), n=log.querySelectorAll('.cmsg').length;  // 読み上げ（role=log）が全部を読み直さないよう、増えた分だけ足す
-  if(n<=S.messages.length) log.insertAdjacentHTML('beforeend',S.messages.slice(n).map(bubble).join(''));
+  if(n<=S.messages.length) log.insertAdjacentHTML('beforeend',S.messages.slice(n).map((m,k)=>bubble(m,n+k)).join(''));
   else log.innerHTML=S.messages.map(bubble).join('');
   drawDone();
   $('#clhead').hidden=!S.messages.length;
@@ -312,16 +426,57 @@ function drawLog(){
     :'この資料にはサマリー Issue が無いため、コメントには残せません（やり取りは、このブラウザに残ります）。';
   // 下書きを作っている間は、作るボタンを隠して、進み具合だけを出す。できたら、ボタンの代わりに下書きの欄
   $('#cpost-go').hidden=!can||!!S.draft||DRAFTING; $('#cdbox').hidden=!can||!S.draft;
+  const drafted=!$('#cdbox').hidden;  // 主ボタンは1つ。下書きがある間は「Issueにコメントする」、ほかは「聞く」が主
+  $('#cask').classList.toggle('primary',!drafted); $('#cpostbtn').classList.toggle('primary',drafted);
   if(can&&S.draft&&$('#cdtext').value!==S.draft) $('#cdtext').value=S.draft;
-  drawPicks();
+  drawPicks(); refreshParts();
 }
 const SMOOTH=()=>matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth';
-function scrollLog(el,instant){  // やり取りの欄の中だけをスクロールする（ページは動かさない）。el があれば、その頭に合わせる。無ければ、いちばん下
-  const log=$('#clog');
-  log.scrollTo({top:el?el.offsetTop-parseFloat(getComputedStyle(log).paddingTop):log.scrollHeight,behavior:instant?'auto':SMOOTH()});
+function scrollLog(el,instant){  // パネルの中だけをスクロールする（ページは動かさない）。el があれば、その頭に合わせる。無ければ、いちばん下
+  const pane=$('#dpane-q'), box=pane.getBoundingClientRect(), pad=parseFloat(getComputedStyle(pane).paddingTop);
+  const by=el?el.getBoundingClientRect().top-box.top-pad:$('#clog').getBoundingClientRect().bottom+pad-(box.bottom-$('#cform').offsetHeight);
+  pane.scrollTo({top:Math.max(0,pane.scrollTop+by),behavior:instant?'auto':SMOOTH()});
 }
+// 右下のパネル。閉じている間に答えや失敗が届いたら、ボタンの文言で知らせる
+const DOCK=$('#cqa'), DHEAD=DOCK.querySelector('summary');
+const PANES={q:'#dpane-q',v:'#vsec',r:'#crel'}, NEWS={q:false,v:false,r:false};  // NEWS: 見ていない間に、結果（失敗も）が届いたもの
+let PANE='q', UNSEEN=true, OPENED=null;  // UNSEEN: まだ最後のやり取りを見せていない（隠れている間は、スクロールの位置を決められない）
+function dockLabel(){
+  const t=BUSY||V.busy||vrunning()||RELBUSY?'作業中…':NEWS.q?'返事を確かめる':NEWS.v||NEWS.r?'結果を確かめる':'さらに理解する';
+  if($('#cdopen').textContent!==t) $('#cdopen').textContent=t;
+  for(const k in NEWS) $('#dtab-'+k+' .cnew').hidden=!NEWS[k];
+}
+function arrived(k){if(!DOCK.open||PANE!==k) NEWS[k]=true; dockLabel();}
+function seeLog(){if(DOCK.open&&PANE==='q'&&UNSEEN){scrollLog(null,true); UNSEEN=false;}}
+function showPane(k){
+  PANE=k; if(NEWS[k]){NEWS[k]=false; if(k==='q') UNSEEN=true;}
+  for(const x in PANES){const on=x===k, t=$('#dtab-'+x); t.setAttribute('aria-selected',on); t.tabIndex=on?0:-1; $(PANES[x]).hidden=!on;}
+  dockLabel(); seeLog();
+}
+for(const k in PANES) $('#dtab-'+k).onclick=()=>showPane(k);
+$('#cdtabs').addEventListener('keydown',e=>{
+  const ks=Object.keys(PANES).filter(k=>!$('#dtab-'+k).hidden), n=ks.length, i=ks.indexOf(PANE);
+  const to={ArrowLeft:(i+n-1)%n,ArrowRight:(i+1)%n,Home:0,End:n-1}[e.key]; if(to===undefined) return;
+  e.preventDefault(); showPane(ks[to]); $('#dtab-'+ks[to]).focus();
+});
+DHEAD.addEventListener('click',()=>{  // 結果が届いていたら、そのタブを開く
+  if(DOCK.open) return;
+  const k=Object.keys(NEWS).find(x=>NEWS[x]); OPENED={news:!!k}; showPane(k||PANE);
+});
+DOCK.addEventListener('toggle',()=>{
+  const by=OPENED; OPENED=null; if(!DOCK.open) return;
+  seeLog();
+  // 人が開いたときだけ、すぐ書けるようにする。届いた返事を読むとき・スマホ（キーボードが要約を隠す）では、動かさない
+  if(by&&!by.news&&PANE==='q'&&matchMedia('(min-width:768px)').matches) $('#cq').focus({preventScroll:true});
+});
+DOCK.addEventListener('keydown',e=>{  // 書きかけも下書きも残るので、確かめずに閉じる。日本語の変換をやめる Esc では閉じない
+  if(e.key!=='Escape'||e.isComposing||!DOCK.open) return;
+  DOCK.open=false; DHEAD.focus();
+});
+$('#cwide').onclick=()=>{$('#cwide').textContent=DOCK.classList.toggle('wide')?'縮める':'広げる';};
 function lock(on,btn,label){  // 待っている間は、ほかの送信をさせない（disabled でなく aria-disabled: フォーカスを失わせない）
-  BUSY=on; ['#cask','#cdraft','#cpostbtn','#creset','#cdcancel'].forEach(s=>$(s).setAttribute('aria-disabled',on));
+  BUSY=on; if(on) dockLabel(); else arrived('q');
+  ['#cask','#cdraft','#credraft','#cpostbtn','#creset','#cdcancel'].forEach(s=>$(s).setAttribute('aria-disabled',on));
   if(btn){if(on){btn.dataset.label=btn.textContent; btn.textContent=label;} else if(btn.dataset.label) btn.textContent=btn.dataset.label;}
 }
 let WAIT;
@@ -368,7 +523,7 @@ async function ask(){
   try{
     const j=await post('/api/chat-ask',{name:NAME,messages:payload(msgs)},240000);
     if(!j.ok) throw fail(j);
-    S.messages=[...msgs,{role:'assistant',text:j.text,html:j.html}]; save(); drawLog();
+    S.messages=[...msgs,{role:'assistant',text:j.text,html:j.html,parts:j.parts||[]}]; save(); drawLog();
     scrollLog($('#clog').lastElementChild);  // 長い答えも、頭から読めるように
   }catch(e){
     S.messages=msgs.slice(0,-1); save(); drawLog();
@@ -382,7 +537,7 @@ $('#cq').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKe
 $('#cdraft').onclick=async()=>{
   if(BUSY) return;
   const m=$('#cpmsg'); say(m,'','');
-  DRAFTING=true; lock(true); drawLog(); waiting(true,'Claude がやり取りをまとめています','#cdwait'); $('#cdwait').focus();  // 押したボタンは隠れるので、フォーカスは進み具合へ
+  DRAFTING=true; lock(true); drawLog(); waiting(true,'やり取りをまとめています','#cdwait'); $('#cdwait').focus();  // 押したボタンは隠れるので、フォーカスは進み具合へ
   let ok=false;
   try{
     const j=await post('/api/chat-draft',{name:NAME,messages:plain(S.messages)},240000);
@@ -396,7 +551,28 @@ $('#cdraft').onclick=async()=>{
   finally{DRAFTING=false; lock(false); waiting(false,'','#cdwait'); drawLog(); showTab('w');}
   $(ok?'#cdtext':'#cdraft').focus();
 };
-$('#cdtext').addEventListener('input',()=>{S.draft=$('#cdtext').value; save(); $('#cdtext').removeAttribute('aria-invalid');});
+$('#credraft').onclick=async()=>{  // 積んだ下書きを、Claude が1つのコメントに整える。失敗しても、積んだ下書きは消さない
+  if(BUSY||!S.draft) return;
+  const m=$('#cpmsg'), kept=S.draft, ta=$('#cdtext'); say(m,'','');
+  lock(true); ta.readOnly=true; waiting(true,'下書きをまとめ直しています','#cdwait'); $('#cdwait').focus();
+  let ok=false;
+  try{
+    const j=await post('/api/chat-draft',{name:NAME,messages:plain(S.messages),draft:kept},240000);
+    if(!j.ok) throw fail(j);
+    S.draft=j.draft; save(); ok=true;
+  }catch(e){
+    console.warn(e);
+    say(m,'err',`まとめ直せませんでした（${why(e)}）。積んだ下書きは、そのまま残してあります。${e.fatal?'':'もう一度押してください。'}`);
+  }
+  finally{lock(false); ta.readOnly=false; waiting(false,'','#cdwait'); drawLog(); showTab('w');}
+  if(ok){
+    say(m,'info','まとめ直しました。確かめて、必要なら直してから「Issueにコメントする」を押してください。');
+    m.insertAdjacentHTML('beforeend',' <button id="credo" class="btn small" type="button">まとめ直す前に戻す</button>');  // 気に入らなければ、積んだ下書きに戻せる
+    $('#credo').onclick=()=>{if(BUSY) return; S.draft=kept; save(); drawLog(); say(m,'info','まとめ直す前の下書きに戻しました。'); $('#credraft').focus();};
+  }
+  $('#credraft').focus();
+};
+$('#cdtext').addEventListener('input',()=>{S.draft=$('#cdtext').value; save(); $('#cdtext').removeAttribute('aria-invalid'); refreshParts(); if($('#credo')) say($('#cpmsg'),'','');});  // 直し始めたら、「まとめ直す前に戻す」は消す（直した分を巻き戻さない）  // 直した部分の部品は、「足す」に戻る
 // Markdown とプレビューの切り替え（GitHub のコメント欄と同じ）。タブは、左右の矢印・Home・End でも移れる
 let PREVN=0;
 async function showTab(k){
@@ -415,19 +591,15 @@ async function showTab(k){
   }catch(e){if(n===PREVN) box.innerHTML=`<p class="msg err" role="alert">${esc(`プレビューを作れませんでした（${why(e)}）。もう一度「Preview」を押してください。`)}</p>`;}
 }
 $('#ctab-w').onclick=()=>showTab('w'); $('#ctab-p').onclick=()=>showTab('p');
-$('.ctabs').addEventListener('keydown',e=>{
+$('#cdbox .ctabs').addEventListener('keydown',e=>{
   const to={ArrowLeft:'w',Home:'w',ArrowRight:'p',End:'p'}[e.key]; if(!to) return;
   e.preventDefault(); showTab(to); $('#ctab-'+to).focus();
 });
-// やめると、直した下書きも消えるので、2回押しで確かめる（やり取りは消えない）
-let CARM;
-const cdcancelLabel='コメントをやめる';
+// 確かめずに消す（人の指示）。押し間違いは「下書きを元に戻す」で戻せる。やり取りは消えない
 $('#cdcancel').onclick=()=>{
-  const b=$('#cdcancel'); if(BUSY) return;
-  if(!b.classList.contains('armed')){b.classList.add('armed'); b.textContent='もう一度押すと、下書きを消します'; CARM=setTimeout(()=>{b.classList.remove('armed'); b.textContent=cdcancelLabel;},CONFIRM_MS); return;}
-  clearTimeout(CARM); b.classList.remove('armed'); b.textContent=cdcancelLabel;
+  if(BUSY) return;
   const kept=S.draft, keptPicks=picked(); S.draft=''; S.picked=[]; save(); $('#cdtext').value=''; showTab('w'); drawLog();
-  const m=$('#cpmsg'); say(m,'info','コメントをやめて、下書きを消しました。Issue には何も書いていません。やり取りは残っています。');
+  const m=$('#cpmsg'); say(m,'info','下書きを消しました。やり取りは残っています。');
   m.insertAdjacentHTML('beforeend',' <button id="cdundo" class="btn small" type="button">下書きを元に戻す</button>');  // 押し間違いでも、直した下書きを失わない
   $('#cdundo').onclick=()=>{if(BUSY) return; S.draft=kept; S.picked=keptPicks; save(); drawLog(); say(m,'info','下書きを元に戻しました。'); $('#cdtext').focus();};
   $('#cdundo').focus();
@@ -462,11 +634,46 @@ $('#creset').onclick=()=>{  // 消すと戻せない（ブラウザにしか無�
   $('#cundo').focus();  // 押したボタンは隠れるので、フォーカスは「元に戻す」へ
 };
 $('#cq').addEventListener('input',()=>{if(UNDO){UNDO=null; if($('#cundo')) say($('#cmsg'),'','');}});  // 新しく書き始めたら、元に戻せなくする（混ざらないように）
+const SHOW_URLS=3;  // 共有した URL は3件まで出し、残りは Issue で見てもらう
+function srcHost(u){try{const h=new URL(u).hostname; return h.startsWith('www.')?h.slice(4):h;}catch(e){return u;}}
+function srcTail(u){try{const t=new URL(u).pathname.split('/').filter(Boolean).pop()||''; return t?'/'+(t.length>28?t.slice(0,27)+'…':t):'';}catch(e){return '';}}
+function srcLink(u,tail){return `<a href="${esc(u)}" title="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(srcHost(u))}${tail&&srcTail(u)?` <small>${esc(srcTail(u))}</small>`:''}${ICON_OPEN}<span class="sr-only">（新しいタブ）</span></a>`;}
+function srcUrls(j){  // 出どころのバッジの右。1件はドメインだけ。複数は、見出しと一覧（3件まで）と、残りの件数
+  const us=j.urls||[]; if(!us.length) return '';
+  if(us.length===1) return `<div class="csrc">${srcLink(us[0],false)}</div>`;
+  const rest=us.length-SHOW_URLS, no=j.digest_url?j.digest_url.split('/').pop():'';
+  const more=rest>0?`<p class="csrmore">${j.digest_url?`<a href="${esc(j.digest_url)}" target="_blank" rel="noopener noreferrer">他${rest}件は Issue #${esc(no)} で確認${ICON_OPEN}<span class="sr-only">（新しいタブ）</span></a>`:`他${rest}件`}</p>`:'';
+  return `<div class="csrc"><p class="csrchead">元の記事（${us.length}件）</p><ul class="csrlist">${us.slice(0,SHOW_URLS).map(u=>`<li>${srcLink(u,true)}</li>`).join('')}</ul>${more}</div>`;
+}
+function continueButton(){  // 「Close」「Reopen」の右に、SubIssue のボタン（サマリー Issue があるときだけ。閉じていても出す）
+  const box=$('.cissuerow'); if(!box) return;
+  box.querySelectorAll('.ccontinue').forEach(x=>x.remove());
+  box.insertAdjacentHTML('beforeend',`<a class="btn ccontinue" href="/new?parent=${esc(encodeURIComponent(NAME))}" aria-label="SubIssueを作成">${ICON_SUB}SubIssue</a>`);
+}
+function famLink(x){  // よむに資料があれば詳細へ、無ければ GitHub へ（新しいタブ）
+  return x.name?`<a href="/chat?name=${esc(encodeURIComponent(x.name))}">${esc(x.title)}</a>`
+    :`<a class="extlink" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(x.title)}（新しいタブ）">${esc(x.title)}${ICON_OPEN}</a>`;
+}
+function drawFamily(f){  // 「つながり」: 続きの元（1件）と続き（N件）。無ければ欄ごと出さない。取れなかったときは、理由と再試行
+  const box=$('#cfamily'), body=$('#cfambody');
+  if(f&&f.error){
+    box.hidden=false; body.innerHTML='<p class="msg err cfmsg" role="alert">つながりを読み込めませんでした。</p><div class="row"><button id="cfretry" class="btn small" type="button">もう一度読み込む</button></div>';
+    $('#cfretry').onclick=async()=>{
+      try{const j=await getJSON('/api/chat?name='+encodeURIComponent(NAME)); if(!j.ok) throw fail(j); drawFamily(j.family);}
+      catch(e){drawFamily({error:true});}
+    };
+    return;
+  }
+  const up=f&&f.parent, kids=(f&&f.children)||[];
+  box.hidden=!up&&!kids.length; if(box.hidden) return;
+  body.innerHTML=(up?`<p class="cflab">続きの元</p><ul class="cflist"><li>${famLink(up)}</li></ul>`:'')
+    +(kids.length?`<p class="cflab" id="cfkids">続き（${kids.length}件）</p><ul class="cflist" aria-labelledby="cfkids">${kids.map(x=>`<li>${famLink(x)}</li>`).join('')}</ul>`:'');
+}
 function issueButton(){  // サマリー Issue のリンクの横に、閉じる・再オープンのボタン。状態はボタンの色・印・文言で分かる
   const box=$('.cissuerow'); if(!box) return;
   box.querySelectorAll('.ctoggleissue').forEach(x=>x.remove());
   const shut=INFO.issue_state==='closed';
-  box.insertAdjacentHTML('beforeend',`<button class="btn ${shut?'toopen':'toclose'} ctoggleissue" type="button">${shut?ICON_TOOPEN+'Issue を再オープン':ICON_TOCLOSE+'Issue を閉じる'}</button>`);
+  box.insertAdjacentHTML('afterbegin',`<button class="btn ${shut?'toopen':'toclose'} ctoggleissue" type="button">${shut?ICON_TOOPEN+'Reopen':ICON_TOCLOSE+'Close'}</button>`);
   const b=box.querySelector('.ctoggleissue');
   b.onclick=async()=>{
     if(b.getAttribute('aria-disabled')==='true') return;
@@ -483,6 +690,46 @@ function issueButton(){  // サマリー Issue のリンクの横に、閉じる
 // 「よむ」から来たときは、「よむに戻る」を、そのときの検索の条件が付いた URL にする
 const BACK=(()=>{try{const r=new URL(document.referrer); return r.origin===location.origin&&r.pathname==='/library'?r.pathname+r.search:'/library';}catch(e){return '/library';}})();
 document.querySelector('.crumb a').href=BACK;
+let PINLIST=[], PINWAIT=false;
+function drawPin(list){  // 押すと起きること（「Pin」／「Unpin」）を出す。文言が変わるので、aria-pressed は付けない。ピン中は .on（塗ったピン）
+  PINLIST=list; const b=$('#cpin'), on=list.includes(NAME);
+  b.hidden=false; b.classList.toggle('on',on); b.innerHTML=ICON_PIN+(on?'Unpin':'Pin');
+}
+$('#cpin').onclick=async()=>{
+  if(PINWAIT) return;
+  const m=$('#cpinmsg'), to=!PINLIST.includes(NAME), before=PINLIST;
+  if(to&&PINLIST.length>=MAXPIN){say(m,'err','ピンは'+MAXPIN+'件まで（ほかを外してください）'); return;}  // 5件のときは、押しても付けない
+  PINWAIT=true; say(m,'',''); drawPin(to?[...PINLIST,NAME]:PINLIST.filter(n=>n!==NAME));  // 押した直後に見た目を変える
+  try{
+    const j=await post('/api/pin',{name:NAME,pinned:to},15000);
+    if(!j.ok) throw new Error(j.error||'ピンを保存できませんでした');
+    drawPin(j.pins); say(m,'info',to?'ピン止めしました。「よむ」の一番上に出ます':'ピンを外しました');
+  }catch(e){drawPin(before); say(m,'err',(to?'ピン止めできませんでした（':'ピンを外せませんでした（')+why(e)+'）。元の状態に戻しました');}
+  PINWAIT=false;
+};
+function drawVisits(n){const v=$('#cvisits'); v.textContent='アクセス：'+n+'回'; v.hidden=false;}
+async function countVisit(before){
+  drawVisits(before);
+  try{const j=await post('/api/visit',{name:NAME},15000); if(j.ok) drawVisits(j.visits);}catch(e){}  // 数えられなくても、ページの邪魔をしない
+}
+// 「要約」と「全文」（全文の和訳）の切り替え。和訳の無い資料では、タブを出さず、見出し「要約」のまま
+function showFull(on){
+  $('#rtab-s').setAttribute('aria-selected',!on); $('#rtab-f').setAttribute('aria-selected',on);
+  $('#rtab-s').tabIndex=on?-1:0; $('#rtab-f').tabIndex=on?0:-1;
+  $('#csum').hidden=on; $('#cfull').hidden=!on;
+}
+function drawFull(list){
+  if(!list.length) return;
+  $('#cfull').innerHTML='<p class="hint">Claude が訳した全文です。正確な表現は、原文で確かめてください。</p>'
+    +`<ul class="slist">${list.map(x=>`<li class="sitem"><h3 class="stitle">${esc(x.title)}</h3><div class="md">${x.html}</div></li>`).join('')}</ul>`;
+  $('#cref-h').className='sr-only'; $('#cref-h').textContent='要約と全文'; $('#rtabs').hidden=false;
+  const s=$('#csum'); s.setAttribute('role','tabpanel'); s.setAttribute('aria-labelledby','rtab-s'); s.tabIndex=0;
+  $('#rtab-s').onclick=()=>showFull(false); $('#rtab-f').onclick=()=>showFull(true);
+  $('#rtabs').onkeydown=e=>{
+    const on={ArrowLeft:false,Home:false,ArrowRight:true,End:true}[e.key]; if(on===undefined) return;
+    e.preventDefault(); showFull(on); $(on?'#rtab-f':'#rtab-s').focus();
+  };
+}
 async function loadInfo(){
   const st=$('#cstate');
   const stop=(text,retry)=>{
@@ -499,13 +746,18 @@ async function loadInfo(){
     const no=j.digest_url.split('/').pop();
     $('#ch1').insertAdjacentHTML('beforeend',` <a class="extlink cnum" href="${esc(j.digest_url)}" target="_blank" rel="noopener noreferrer" aria-label="サマリー Issue #${esc(no)}（新しいタブ）">#${esc(no)}${ICON_OPEN}</a>`);
   }
-  $('#ctitle').innerHTML=`<span class="src src-${SRCKIND[j.source]||'other'}">${esc(j.source)}</span>${j.digest_url?'<div class="cissuerow"></div>':''}`;
+  $('#ctitle').innerHTML=`<div class="csrcrow"><span class="src src-${SRCKIND[j.source]||'other'}">${esc(j.source)}</span>${srcUrls(j)}</div>${j.digest_url?'<div class="cissuerow"></div>':''}`;
   if(j.issue_state) issueButton();
+  if(j.digest_url) continueButton();
+  drawFamily(j.family);
+  drawPin(j.pins||[]);
+  countVisit(j.visits||0);  // このページを開いた回数（1回ぶん増やして表示。増やせなかったときは、いままでの回数）
   const done={...j,label:'完了',latest:true};  // 成果物と利用費の目安は、「よむ」のカードと同じ部品（ファイル一覧は開いて出す）
   const got=files(done), use=usageLine(done);
   $('#cfiles').innerHTML=got; $('#cfiles').hidden=!got; $('#cuse').innerHTML=use; $('#cuse').hidden=!use;
   $('#csum').innerHTML=j.summaries.length?`<ul class="slist">${j.summaries.map(x=>`<li class="sitem"><h3 class="stitle">${esc(x.title)}</h3><div class="md">${x.html}</div>${x.points_html.length?`<ul class="spoints">${x.points_html.map(t=>`<li>${t}</li>`).join('')}</ul>`:''}</li>`).join('')}</ul>`
     :'<p class="hint">この資料には、要約がありません。Claude は、本文の重要箇所をもとに答えます。</p>';
+  drawFull(j.translations||[]);
   FOPEN[key(NAME)+'-rf']=matchMedia('(min-width:1024px)').matches;  // 右の列に置ける幅では開き、狭い幅では閉じて出す
   const refs=references({name:NAME,references:j.references},'h3');  // 「よむ」のカードと同じ開閉。無い資料では、欄ごと出さない
   $('#crefs').innerHTML=refs; $('#crefs').hidden=!refs; $('#csplit').classList.toggle('two',!!refs);
@@ -513,11 +765,11 @@ async function loadInfo(){
   if(refs&&j.summaries.length===1&&j.references.length===1&&j.references[0].title===j.summaries[0].title) $('#crefs .stitle').remove();
   $('#cattach').hidden=!j.images; $('#chint').hidden=!j.images;
   // 冒頭のひとこと（ページの中身の見取り図）。この資料・この環境に無いものは、書かない
-  const more=`「さらに理解する」では、質問${j.explainer?'、動画づくり':''}、過去の資料探しができます。`;
-  $('#clead').textContent=(j.summaries.length?`「要約」で内容の要点${refs?'と参考文献':''}を確かめられます。\n`:'')+more;
+  const more=`右下の「さらに理解する」で、質問${j.explainer?'、動画づくり':''}、過去の資料探しができます。`;
+  $('#clead').textContent=(j.summaries.length?`「要約」で内容の要点${refs?'と参考文献':''}を確かめられます。\n`:'')+((j.translations||[]).length?`「全文」で、原文をすべて訳したものを読めます。\n`:'')+more;
   $('#clead').hidden=false;
   await openImages();
-  $('#cqa').open=!!(S.messages.length||S.draft);  // やり取りや下書きがあれば、開いて続きを見せる
+  DOCK.open=!!(S.messages.length||S.draft)&&matchMedia('(min-width:1024px)').matches;  // やり取りや下書きがあれば、開いて続きを見せる。要約に重なる幅では、閉じたまま
   vinit(j);
   st.hidden=true; st.innerHTML=''; $('#cmain').hidden=false; drawLog(); scrollLog(null,true);  // 続きから読めるよう、最後のやり取りを見せる（開いたときは、動かさずに）
 }
@@ -530,8 +782,9 @@ const vrunning=()=>!!V.status&&V.status.state==='running';
 function vsync(){  // 通信中はすべて、書き出し中は保存と書き出しを押せなくする（書き出し中の理由は、進み具合の文）
   $('#vmake').setAttribute('aria-disabled',!!V.busy);
   ['#vsave','#vrender'].forEach(s=>{const b=$(s); b.setAttribute('aria-disabled',!!V.busy||vrunning()); if(vrunning()) b.setAttribute('aria-describedby','vprog'); else b.removeAttribute('aria-describedby');});
+  dockLabel();
 }
-function vlock(on){V.busy=on; vsync();}
+function vlock(on){V.busy=on; vsync(); if(!on) arrived('v');}
 function vfig(s){
   if(s.type==='boxes') return s.items.map(n=>n.name||n).join(' → ');
   if(s.type==='steps') return s.items.join(' / ');
@@ -583,19 +836,21 @@ async function vpoll(first){
     const j=await getJSON('/api/explainer?name='+encodeURIComponent(NAME)); if(!j.ok) throw fail(j);
     const was=V.status&&V.status.state; V.status=j.status; if(!V.dirty&&first) V.script=j.script;
     vstatus(); if(first) vdraw();
+    if(was==='running'&&!vrunning()) arrived('v');
     if(was==='running'&&j.status.state==='done'){say($('#vmsg'),'info','動画ができました。'); $('#vout').scrollIntoView({block:'nearest'});}
     if(j.status.state==='running') VPOLL=setTimeout(()=>vpoll(false),3000);
   }catch(e){if(first) say($('#vmsg'),'err',`動画の状況を読み込めませんでした（${why(e)}）。`); else VPOLL=setTimeout(()=>vpoll(false),10000);}
 }
 async function vinit(info){
-  $('#vsec').hidden=!info.explainer; if(!info.explainer) return;
+  $('#dtab-v').hidden=!info.explainer; if(!info.explainer) return;
   try{
     const j=await getJSON('/api/explainer?name='+encodeURIComponent(NAME)); if(!j.ok) throw fail(j);
     $('#vlen').insertAdjacentHTML('beforeend',Object.entries(j.lengths).map(([k,v])=>`<label><input type="radio" name="vlen" value="${esc(k)}"${k===j.default_length?' checked':''}> ${esc(v.label)}（${esc(v.hint)}）</label>`).join(''));
     V.script=j.script; V.status=j.status; vdraw(); vstatus();
-    if(j.script||j.status.video||j.status.state==='running'||j.status.state==='error') $('#vsec').open=true;  // 作りかけや作った動画があれば、開いて出す
+    // 作りかけや作った動画があれば、開いて出す（質問のやり取りがあれば、そちらが先。要約に重なる幅では、閉じたまま）
+    if((j.script||j.status.video||j.status.state==='running'||j.status.state==='error')&&!DOCK.open&&matchMedia('(min-width:1024px)').matches){showPane('v'); DOCK.open=true;}
     if(j.status.state==='running') VPOLL=setTimeout(()=>vpoll(false),3000);
-  }catch(e){$('#vsec').hidden=true;}
+  }catch(e){$('#dtab-v').hidden=true; if(PANE==='v') showPane('q');}
 }
 $('#vmake').onclick=async()=>{
   if(V.busy) return;
@@ -644,7 +899,7 @@ function relWaiting(on){
 async function loadRelated(){
   if(RELBUSY) return;
   const b=$('#crfind'), w=$('#crwait');
-  RELBUSY=true; $('#crbody').innerHTML=''; b.parentElement.hidden=true; relWaiting(true); w.focus();  // 押したボタンは隠れるので、フォーカスは進み具合へ
+  RELBUSY=true; dockLabel(); $('#crbody').innerHTML=''; b.parentElement.hidden=true; relWaiting(true); w.focus();  // 押したボタンは隠れるので、フォーカスは進み具合へ
   let next=b;
   try{
     const j=await post('/api/related',{name:NAME},240000);
@@ -654,7 +909,7 @@ async function loadRelated(){
     $('#crbody').innerHTML=`<p class="msg err" role="alert">探せませんでした（${esc(why(e))}）。${e.fatal?'「よむ」から開き直してください。':''}</p>`;
     b.textContent='もう一度探す'; b.parentElement.hidden=!!e.fatal; if(e.fatal) next=$('#crbody');
   }finally{
-    const held=document.activeElement===w; RELBUSY=false; relWaiting(false); if(held) next.focus();
+    const held=document.activeElement===w; RELBUSY=false; arrived('r'); relWaiting(false); if(held) next.focus();
   }
 }
 $('#crfind').onclick=loadRelated;

@@ -26,9 +26,14 @@ uv run ruff check .
   git config core.hooksPath .githooks
   ```
 
+- Claude Code では、Claude が `app/` を編集したセッションで、止まる前に Stop フック（`.claude/hooks/stop_check.py`）が `ruff check` と `pytest` を走らせ、通るまで直させる（3回で諦める）。deny ルール・ask ルールとあわせて、[docs/claude-code-guardrails.md](docs/claude-code-guardrails.md)
 - GitHub Actions でも、PRを開いたとき（と開き直したとき）に同じ確認が走る。追加のpushでは走らないので、コミット前のフックを有効にしておく。手動で走らせたいときは、Actions の「Run workflow」から。通らないPRはマージしない
 - 1ファイル・1テストだけ実行する: `uv run pytest tests/test_plan_issue.py -k <名前>`
+- **テストが落ちて、flaky か分からないとき**: コードを変える前に、`app/` で `uv run --with pytest-repeat python diagnose_flaky.py "tests/ファイル.py::テスト名"` を走らせる。単独で繰り返し、全部通ったら、同じファイル全体・全体を `-n 2`・負荷（`-n 8`）の順に条件を足して、再現するかを見る（全部通る場合は、全体を何度も走らせるので、十数分かかることがある）。「未解決」は OK ではない
+- **E2E が落ちたとき**: そのときの画面の画像・HTML・失敗の内容が、`work-dev/e2e-failures/` に残る（Git には入らない。見終わったら消してよい）
 - テストはダミーPDFを生成するので、実PDFがなくても動く。実PDFを使うテストは書かない
+- **性質のテスト**（Hypothesis）: 「どんな入力でも崩れない性質」を、入力を自動で作って確かめる。例は `tests/test_answers_roundtrip.py`（質問の Issue を作る → チェックを付け替える → 読む、で人の選択に戻る往復）。ほかに `test_plan_roundtrip.py`（分割案の保存と読み込み、自動の合体案）、`test_paths_toc_property.py`（ファイル名としおり）、`test_markdown_property.py`（要約の HTML が安全であること）、`test_state_property.py`（チェックの書き戻しとピン止め）。入力は辻褄の合うもの（ページ範囲が重ならない、ID が一意など）を作る。反例が見つかったら、直すのと一緒に、個別の例のテストにも足す
+- **期待値の変更**: 落ちたテストを、期待値を書き換えて通さない（直すのはコード）。要求が変わって期待値を変えるときは、コードの修正と別のコミットにし、何の要求が変わったかをメッセージに書く。テストの期待値の決め方の考え方は [.claude/skills/mutation-testing/references/test-oracle.md](.claude/skills/mutation-testing/references/test-oracle.md)（期待値を実装と独立に決める、など6つの問い）
 - テストは、PC の認証・環境変数・ネットワークに頼らない。`gh` と `claude` を呼ぶ処理は `monkeypatch` で差し替える（差し替え忘れは、`tests/conftest.py` が手元でも落とす。この仕掛けは外さない）
 - **画面の E2E テスト**（`tests/test_e2e.py`）: Playwright で本物のサーバーを操作し、ブラウザの中の JS の動き（読み込みの失敗からの自動回復、書きかけのチェックの保持、作業中の自動更新、完了までの流れ）を確かめる。偽の GitHub・Claude は `ui_tour.py` と同じもの。`uv run pytest` に含まれる。手元に Chromium が無ければ飛ばす（初回だけ `uv run playwright install chromium`）。CI は Chromium を入れて走らせ、無ければ落とす。画面の動きを変えたら、ここにも確かめる流れを足す
 - Windows では日本語の出力で文字化けすることがあるため、必要なら `PYTHONIOENCODING=utf-8` を付ける
@@ -56,7 +61,7 @@ uv run python build_issue.py --plan ../output/pdf/<PDF名>/articles.json
 - 書籍は、章に分ける案を作り、人が分け方を承認してから切り出す（PDF は `inbox/` に置く）。コマンドは [docs/workflow.md](docs/workflow.md) の「書籍を取り込む手順」
 - 質問の Issue、回答の反映、参考文献の投稿までを続けて行うコマンドは、[docs/workflow.md](docs/workflow.md) の「自動で進める」
 - 実際に動かした例は [examples/](examples/README.md)（架空の本。`uv run python build_issue.py --plan ../examples/sample-book/articles.json`）
-- **画面の見た目を確かめる**: `uv run python ui_tour.py`（`--open` で、作ったあと開く）。**ユーザーが明示的に指示するまで、実行しない**（画面を変えたコミットの前でも、勝手に作らない）。指示されたら、コミットの直前に `ui-tour.pdf` を差し替え、画面を変えたコミットに含める。新しい表示は、`ui_tour.py` のダミーデータにも足す。Playwright が画面を一通り操作し（アップロード → 回答 → 質問あり → 作業中 → 中断・再開 → 完了 → 再アップロードの警告、ダークモード、スマホの幅）、スクリーンショットを `work-gai/ui-tour/ui-tour.pdf` にまとめる（この PDF だけはコミットする。公開側には送らない）。サンプルの PDF（`examples/sample-book/`）を使い、GitHub にも Claude にもつながない。初回だけ `uv run playwright install chromium` でブラウザを入れる
+- **画面の見た目を確かめる**: `uv run python ui_tour.py`（`--open` で、作ったあと開く）。**ユーザーが明示的に指示するまで、実行しない**（画面を変えたコミットの前でも、勝手に作らない）。指示されたら、コミットの直前に `ui-tour.pdf` を差し替え、画面を変えたコミットに含める。新しい表示は、`ui_tour.py` のダミーデータにも足す。Playwright が画面を一通り操作し（アップロード → 回答 → 質問あり → 作業中 → 中断・再開 → 完了 → 再アップロードの警告、ダークモード、スマホの幅）、スクリーンショットを `app-captures/ui-tour.pdf` にまとめる（この PDF だけはコミットする。公開側には送らない）。サンプルの PDF（`examples/sample-book/`）を使い、GitHub にも Claude にもつながない。初回だけ `uv run playwright install chromium` でブラウザを入れる
 - Issue への書き込み（`ask_issue.py --create`、`post_references.py --post`、`pipeline.py --issue` など）は、git の `origin` が公開リポジトリのとき、止まる。意図して書くときだけ `--allow-public`（または環境変数 `BOOK_MARKER_ALLOW_PUBLIC=1`）を付ける
 
 ## 依存関係の更新（Dependabot）

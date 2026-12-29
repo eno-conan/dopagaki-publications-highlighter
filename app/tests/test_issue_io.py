@@ -124,3 +124,15 @@ def test_check_comment_rejects_empty_long_and_marked_replies(text, err):
     with pytest.raises(ValueError, match=err):
         issue_io.check_comment(text)
     assert issue_io.check_comment(" 1で \n") == "1で"
+
+
+def test_toggle_accepts_a_checkbox_line_with_trailing_spaces():
+    """GitHub の画面で手直した行は、末尾に空白が残ることがある。form が返した項目を、そのまま書き戻せる。
+
+    性質テストで見つかった。
+    """
+    body = "## 1. 分け方\r\n- [ ] 第1章  \r\n- [x] 第2章\t\r\n"
+    items = [it for it in issue_io.form(body) if it["kind"] == "check"]
+    changes = [{"line": it["line"], "text": it["text"], "checked": not it["checked"]} for it in items]
+    expected = "## 1. 分け方\r\n- [x] 第1章  \r\n- [ ] 第2章\t\r\n"  # 空白と改行は、そのまま
+    assert issue_io.toggle(body, changes) == expected

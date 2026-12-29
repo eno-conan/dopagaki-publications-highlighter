@@ -13,10 +13,54 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import time
 from pathlib import Path
+
+from core import repo_guard
 
 KINDS = ("pdf", "url", "video", "text")
 LABELS = {"pdf": "PDF", "url": "URL", "video": "動画", "text": "テキスト"}
+
+
+RETRY_WAIT = 0.05  # 相手（読んでいる・書いている側）が終わるのを待つ間隔（秒）
+WRITE_TRIES = 10
+READ_TRIES = 4
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """書きかけを誰にも見せずに、ファイルを書き換える（一時ファイルに書いてから、名前を付け替える）。
+
+    Windows では、読んでいる最中のファイルに付け替えると断られるので、少し待ってやり直す。
+    リモートは、GCS のマウントで名前の変更が安全とは限らないので、直接書く。
+    """
+    if repo_guard.is_remote():
+        path.write_text(text, encoding="utf-8", newline="\n")
+        return
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8", newline="\n")
+        for left in reversed(range(WRITE_TRIES)):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if not left:
+                    raise
+                time.sleep(RETRY_WAIT)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def read_plan(path: Path) -> dict:
+    """articles.json を読む。書きかけに当たったら、少し待って読み直す（Claude は write_atomic を通さずに書く）。"""
+    for left in reversed(range(READ_TRIES)):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (ValueError, PermissionError):
+            if not left:
+                raise
+            time.sleep(RETRY_WAIT)
+    raise AssertionError("ここには来ない")
 
 
 def find_book(output: Path, name: str) -> Path:

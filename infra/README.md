@@ -124,7 +124,7 @@ gcloud secrets versions add claude-oauth-token --data-file=- --project=<プロ�
 
 ### CI からのデプロイ（GitHub Actions）
 
-デプロイは、PC からは行わず、`main` に入ったときに CI（`.github/workflows/deploy.yml`）が行う。テスト → イメージの build・push → サービスと Job の入れ替え。
+デプロイは、PC からは行わず、CI（`.github/workflows/deploy.yml`）が行う。`main` に入っても自動では動かない（費用を抑えるため、`push` の起動をコメントアウトしてある）。Actions の「Deploy」→「Run workflow」で始める。テスト → イメージの build・push → サービスと Job の入れ替え。
 
 - Google Cloud へは、鍵を使わずに入る（Workload Identity Federation。`ci.tf`）。入れるのは、このリポジトリの `main` のワークフローだけ。専用のサービスアカウント（`dopagaki-deploy`）にできるのは、イメージの push と、サービス・Job のイメージの入れ替えだけ（インフラの変更や、Secret・バケットの読み書きはできない）
 - `apply` のあと、出力 `ci_workload_identity_provider`・`ci_deploy_service_account` を、GitHub のリポジトリ変数に登録する（`GCP_PROJECT_ID`・`GCP_REGION` と合わせて4つ。手順は `.claude/skills/gcp-setup/SKILL.md` の「CI の設定」）

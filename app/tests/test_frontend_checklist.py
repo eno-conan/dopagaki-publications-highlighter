@@ -1,4 +1,4 @@
-"""画面の HTML が、フロントエンドのチェック表（.claude/skills/frontend-checklist/）の「自動」の項目を満たすかのテスト。
+"""画面の HTML が、フロントエンドのチェック表（.claude/skills/frontend-checklist/）が任せる項目のテスト。
 
 PAGES のすべてのページを対象にする。新しいページを足すと、自動でここの対象に入る。
 応答ヘッダの項目は、サーバーを立てる test_web.py で確かめる。

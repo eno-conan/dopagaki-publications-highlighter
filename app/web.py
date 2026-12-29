@@ -4,9 +4,9 @@
     uv run python web.py --no-browser
 
 - PDF を選ぶと `inbox/` に保存して、取り込み（`start.py`: 分割案・質問の Issue・見張り）を始める
-- 同じ名前の PDF は、警告を出して、承認されたときだけ取り込み直す（古い作業フォルダは `work-gai/replaced/` に移し、
+- 同じ名前の PDF は、警告を出して、承認されたときだけ取り込み直す（古い作業フォルダは `work-reading/replaced/` に移し、
   開いている質問の Issue は閉じる。作業中の本・号は差し替えない）
-- Claude の作業は、画面の「作成中断」で止められる（「再開」で続きから。分割案の作成中に止めたときは、最初から作り直す）
+- Claude の作業は、画面の「作業を中断」で止められる（「再開」で続きから。分割案の作成中に止めたときは、最初から作り直す）
 - 本・号ごとの状況（分け方の案を作成中 / 回答待ち / 作業中 / 完了）と、Issue へのリンクを表示する
 - 質問の Issue に、画面の中で答えられる（回答フォームと、Claude とのやりとり）。正は Issue で、画面は Issue を読み書きするだけ
   （GitHub で直接答えてもよい）。結果の PDF は、エクスプローラーで開く
@@ -36,21 +36,27 @@ import threading
 import time
 import webbrowser
 import zipfile
+from collections.abc import Callable
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
+import continuation
 import digest
+import pins
 import post_references
 import read_answers
 import reference_domains
 import start
+import translation
 import video_to_pdf
+import visits
 import web_to_pdf
-from ask_issue import START
-from core import issue_io, layout, live, markdown_lite, repo_guard, run_state, summary_md, usage
-from core.proc import PLANNING_MARK
+from ask_issue import RECOMMENDED, START, TRANSLATE
+from core import book_state, issue_io, layout, live, markdown_lite, repo_guard, run_state, summary_md, usage
+from core.book_state import LABEL, Facts, Op, State
+from core.proc import PENDING_PLAN_MARK, PLANNING_MARK, tie_to_me
 from ingest import text_to_pdf
 from monitor import STOP_MARK, Monitor, kill_tree, mark_stopped, stopped_stage
 from ui import chat, cloudrun, explainer, explainer_render, memo, related, voice_answers
@@ -123,13 +129,17 @@ def parse_multipart(body: bytes, content_type: str) -> tuple[str, bytes]:
     raise ValueError("ファイルが見つかりません")
 
 
+def check_pdf(data: bytes) -> None:
+    if not data.startswith(b"%PDF"):
+        raise ValueError("PDF ではないようです")
+
+
 def save_upload(
     name: str, data: bytes, inbox: Path | None = None, output: Path | None = None, replace: bool = False
 ) -> Path:
     """inbox に保存する。同じ名前があれば断る（replace=True は、prepare_replace で古いものを片付けたあと）。"""
     inbox, output = inbox or start.INBOX, output or start.OUTPUT
-    if not data.startswith(b"%PDF"):
-        raise ValueError("PDF ではないようです")
+    check_pdf(data)
     dest = _upload_destination(name, inbox, output, replace)
     dest.write_bytes(data)
     return dest
@@ -143,6 +153,7 @@ def save_url(
     urls: list[str] | None = None,
     max_urls: int = 3,
     replace: bool = False,
+    before: Callable[[str], None] | None = None,
 ) -> str:
     """Web ページの URL を、変換待ちとして inbox に置く（PDF にするのは、取り込みの最初）。置いた名前を返す。
     urls が2つ以上のときは、まとめて1つの資料にする（url は先頭のものと同じにする）。"""
@@ -156,6 +167,8 @@ def save_url(
             raise ValueError("このアドレスは開けません（公開されているページだけ対象です）")
     name = web_to_pdf.clean_name(name) or web_to_pdf.name_from_url(url)
     _check_name_free(name, inbox, output, replace)
+    if before:
+        before(name)  # 依頼に添えるもの。取り込みが拾う前に置く
     web_to_pdf.write_request(inbox, name, url, all_urls)
     return name
 
@@ -209,7 +222,12 @@ def parse_url_list(text: str) -> dict:
 
 
 def save_video(
-    url: str, name: str = "", inbox: Path | None = None, output: Path | None = None, replace: bool = False
+    url: str,
+    name: str = "",
+    inbox: Path | None = None,
+    output: Path | None = None,
+    replace: bool = False,
+    before: Callable[[str], None] | None = None,
 ) -> str:
     """YouTube の動画の URL を、変換待ち（字幕を PDF にする）として inbox に置く。置いた名前を返す。
     長すぎる・ライブ・字幕なしの動画は、ここで断る（送ったあとに失敗するより、すぐ分かる方がよい）。"""
@@ -219,6 +237,8 @@ def save_video(
     video_to_pdf.check_info(info)
     name = web_to_pdf.clean_name(name) or web_to_pdf.clean_name(str(info.get("title") or "")) or f"video-{video_id}"
     _check_name_free(name, inbox, output, replace)
+    if before:
+        before(name)
     web_to_pdf.write_request(inbox, name, url, kind="video")
     return name
 
@@ -234,6 +254,7 @@ def save_text(
     inbox: Path | None = None,
     output: Path | None = None,
     replace: bool = False,
+    before: Callable[[str], None] | None = None,
 ) -> str:
     """貼り付けたテキスト・テキストファイルの中身を、変換待ち（PDF にする）として inbox に置く。置いた名前を返す。
     空・長すぎる本文は、ここで断る。source は paste（貼り付け）か file。"""
@@ -242,6 +263,8 @@ def save_text(
     filename = re.split(r"[\\/]", filename)[-1][:120] if source == "file" else ""
     name = web_to_pdf.clean_name(name) or text_to_pdf.default_name(text, filename)
     _check_name_free(name, inbox, output, replace)
+    if before:
+        before(name)
     web_to_pdf.write_request(inbox, name, "", kind="text", extra={"from": source, "filename": filename, "text": text})
     return name
 
@@ -329,7 +352,7 @@ def resolve_links(names: object, output: Path | None = None) -> list[dict]:
             hit = next((i for i in digest_issues()[0] if i["number"] == int(m.group(1))), None)
             if not hit:
                 raise ValueError("つなぐ先のサマリー Issue が見つかりません。「よむ」で確かめてください")
-            item = {"issue": hit["number"], "url": hit["url"], "title": hit["title"].removeprefix(digest.TITLE_PREFIX)}
+            item = {"issue": hit["number"], "url": hit["url"], "title": issue_io.digest_name(hit["title"])}
         else:
             folder = layout.find_book(output, check_name(name))
             number = digest_issue(folder) if folder.is_dir() else None
@@ -347,6 +370,60 @@ def attach_link(stem: str, links: list[dict] | None, inbox: Path | None = None) 
     if links:
         path.parent.mkdir(exist_ok=True)
         path.write_text(json.dumps({"items": links}, ensure_ascii=False), encoding="utf-8")
+    else:
+        path.unlink(missing_ok=True)
+
+
+def attach_sidecars(links: list[dict] | None, parent: dict | None = None) -> Callable[[str], None]:
+    """依頼が inbox に現れる前に呼ぶ、つなぎ先と続きの元を添える関数（無いものは、前のものを消す）。"""
+
+    def attach(stem: str) -> None:
+        attach_link(stem, links)
+        attach_parent(stem, parent)
+
+    return attach
+
+
+QUESTION_URL = re.compile(r"^- 読み方の確認: (https://\S+)", re.M)
+
+
+def resolve_parent(name: object, output: Path | None = None, links: list[dict] | None = None) -> dict | None:
+    """「続き」の元にするよみもの（作業フォルダがあり、サマリー Issue があるもの）を確かめて、parent.json の中身を返す。無指定なら None。
+
+    画面からは、資料の名前だけを受け取る（URL や番号は受け取らない）。こたえる用 Issue の URL は、親のサマリー Issue の本文の
+    「読み方の確認: <URL>」から取る。取れなければ None（サマリー Issue の段階だけ親子にする）。「まとめる」とは同時に使えない。
+    """
+    if name in (None, ""):
+        return None
+    if not isinstance(name, str):
+        raise ValueError("続きにする先の指定が正しくありません")
+    if links:
+        raise ValueError("「続き」と「まとめる」は、同時には使えません")
+    output = output or start.OUTPUT
+    gone = ValueError("続きにする先のよみものが見つかりません。「よむ」で確かめてください")
+    folder = layout.find_book(output, check_name(name.strip()))
+    if not folder.is_dir():
+        raise gone
+    number = digest_issue(folder)
+    url = digest_url(folder, issues_info()[1]) if number else None
+    if not number or not url:
+        raise gone
+    hit = next((i for i in digest_issues()[0] if i.get("url") == url), None)
+    found = QUESTION_URL.search(str(hit.get("body") or "")) if hit else None
+    return {
+        "name": folder.name,
+        "title": digest.saved_title(folder) or folder.name,
+        "digest_url": url,
+        "question_url": found.group(1) if found else None,
+    }
+
+
+def attach_parent(stem: str, parent: dict | None, inbox: Path | None = None) -> None:
+    """取り込む資料に、続きの元を添える（取り込みで作業フォルダの parent.json になる）。無ければ、前のものを消す。"""
+    path = (inbox or start.INBOX) / f"{stem}{start.PARENT}"
+    if parent:
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps(parent, ensure_ascii=False), encoding="utf-8")
     else:
         path.unlink(missing_ok=True)
 
@@ -371,7 +448,7 @@ def merge_text(links: list[dict], fetch=fetch_issue_text) -> str:
     parts: list[str] = []
     for link in links:
         data = fetch(link["url"])
-        title = str(data.get("title") or link["title"]).removeprefix(digest.TITLE_PREFIX).replace("\n", " ")
+        title = issue_io.digest_name(str(data.get("title") or link["title"])).replace("\n", " ")
         when = link.get("created") or str(data.get("createdAt") or "")[:10] or "日付不明"
         body = [str(data.get("body") or "").replace("\r\n", "\n").strip()]
         for c in data.get("comments") or []:
@@ -394,13 +471,14 @@ def save_merge(
     output: Path | None = None,
     replace: bool = False,
     fetch=fetch_issue_text,
+    before: Callable[[str], None] | None = None,
 ) -> str:
     """新しい情報なしで、選んだサマリー Issue をまとめる。中身を1つの文書にして、テキストの取り込みとして置く。名前を返す。"""
     if len(links) < 2:
         raise ValueError("まとめるには、サマリー Issue を2件以上選んでください")
     inbox, output = inbox or start.INBOX, output or start.OUTPUT
     name = web_to_pdf.clean_name(name) or web_to_pdf.clean_name(f"まとめ: {links[0]['title']} ほか{len(links) - 1}件")
-    return save_text(merge_text(links, fetch), "file", name, "", inbox, output, replace)
+    return save_text(merge_text(links, fetch), "file", name, "", inbox, output, replace, before)
 
 
 MAX_REFS = 3
@@ -432,6 +510,7 @@ def finish_upload(
     inbox: Path | None = None,
     output: Path | None = None,
     refs: list | None = None,
+    before: Callable[[str], None] | None = None,
 ) -> Path:
     """断片をつなぎ直して、PDF として inbox に置く。足りない断片や大きさの違いがあれば、何も置かずに断る。"""
     inbox, output = inbox or start.INBOX, output or start.OUTPUT
@@ -458,18 +537,20 @@ def finish_upload(
     if replace and replace_warning(name) is not None:
         prepare_replace(name)  # 差し替えの準備（古い作業フォルダを片付ける）。分割アップロードでも、一括と同じ手順
     dest = _upload_destination(name, inbox, output, replace)
-    start.move_file(whole, dest)
     extra = dest.with_name(dest.stem + start.SUPPLEMENTS)
     if urls:
         extra.write_text(json.dumps({"urls": urls}, ensure_ascii=False), encoding="utf-8")
     else:
         extra.unlink(missing_ok=True)  # 差し替えで、前の参考資料を引きずらない
+    if before:
+        before(dest.stem)
+    start.move_file(whole, dest)  # PDF は、添えるものを置いてから現す（動いている取り込みが、すぐ拾う）
     shutil.rmtree(folder, ignore_errors=True)
     return dest
 
 
-CANCELLED = start.ROOT / "work-gai" / "cancelled"  # ローカルで取りやめた本の置き場所（元の PDF を消さないため）
-REPLACED = start.ROOT / "work-gai" / "replaced"  # 差し替えた古い作業フォルダの置き場所（コミットしない）
+CANCELLED = start.ROOT / "work-reading" / "cancelled"  # ローカルで取りやめた本の置き場所（元の PDF を消さないため）
+REPLACED = start.ROOT / "work-reading" / "replaced"  # 差し替えた古い作業フォルダの置き場所（コミットしない）
 
 
 def _folder_warning(stem: str, folder: Path, again: str) -> str:
@@ -593,7 +674,7 @@ def prepare_replace(
 def prepare_replace_stem(
     stem: str, inbox: Path | None = None, output: Path | None = None, during_import: bool = False
 ) -> None:
-    """取り込み直しの準備: 作業中なら断る。開いている質問の Issue を閉じ、古い作業フォルダを work-gai/replaced/ に移す。"""
+    """取り込み直しの準備: 作業中なら断る。開いている質問の Issue を閉じ、古い作業フォルダを work-reading/replaced/ に移す。"""
     global _issue_cache
     inbox, output = inbox or start.INBOX, output or start.OUTPUT
     info = MONITOR.info()
@@ -731,32 +812,118 @@ ARCHIVED_DETAIL = (
 _digest_cache: tuple[float, list[dict], bool] | None = (
     None  # (次に取り直す時刻, サマリー Issue, 直近の取得が失敗したか)
 )
+_digest_lock = threading.Lock()  # 一覧の取得は、同時に1つだけ
+_digest_local = threading.local()  # このスレッドが、手元の古い一覧でよいか（stale_digests）
+_digest_gen = 0  # 画面の操作で一覧を直した・捨てた回数。取得中に変わったら、取れた一覧を使わない
+_digest_file: Path | None = None  # 一覧を、次に立ち上げたときのために残す場所。main が決める（None なら残さない）
+_digest_file_lock = threading.Lock()  # 書き込みは、同時に1つだけ
+
+
+def _load_digests() -> None:
+    """前回の一覧を読む。立ち上げた直後も、GitHub を待たずに画面を出すため。期限は切れた扱いで、すぐ裏で取り直す。"""
+    global _digest_cache
+    if _digest_file is None:
+        return
+    with contextlib.suppress(OSError, ValueError):
+        issues = json.loads(_digest_file.read_text(encoding="utf-8"))
+        if isinstance(issues, list) and all(
+            isinstance(i, dict) and {"url", "number", "title"} <= i.keys() for i in issues
+        ):
+            _digest_cache = (0.0, issues, False)
+
+
+def _save_digests() -> None:
+    """手元の一覧を残す。残せなくても、画面は動く（次に立ち上げたとき、待つだけ）。"""
+    if _digest_file is None or _digest_cache is None:
+        return
+    with _digest_file_lock, contextlib.suppress(OSError):
+        tmp = _digest_file.with_suffix(".tmp")  # 書いている途中で止まっても、前の一覧を壊さない
+        tmp.write_text(json.dumps(_digest_cache[1], ensure_ascii=False), encoding="utf-8")
+        tmp.replace(_digest_file)
+
+
+@contextlib.contextmanager
+def stale_digests():
+    """この中（画面に出すだけの処理。関数の飾りとしても使う）では、サマリー Issue の一覧の取り直しを待たない。"""
+    before = getattr(_digest_local, "stale_ok", False)
+    _digest_local.stale_ok = True
+    try:
+        yield
+    finally:
+        _digest_local.stale_ok = before
 
 
 def digest_issues() -> tuple[list[dict], bool]:
     """サマリー Issue の一覧と、取得に失敗したか。gh を呼ぶので 5分は使い回す（失敗は 20秒。前に取れた一覧は残す）。
 
-    見るのは、設定の作成先と、各資料の digest.json に記録したリポジトリ（設定なしで起動しても、状態が分かるように）。
+    取得は、件数が多いと十数秒かかる。画面に出すだけの処理（stale_digests の中）では、期限が切れていても手元の一覧をすぐ返し、
+    裏で取り直す（画面の時間切れを超えて「読み込めませんでした」になるのを防ぐ）。クラウドは、リクエストの外で
+    CPU が止まるので、待って取る。見るのは、設定の作成先と、各資料の digest.json に記録したリポジトリ。
     """
-    global _digest_cache
-    now = time.monotonic()
-    if _digest_cache is None or now >= _digest_cache[0]:
-        try:
-            primary = repo_guard.digest_repo() or os.environ.get("GH_REPO")
-            saved = {digest.saved_repo(f) for f in layout.book_folders(start.OUTPUT)}
-            found = {
-                i["url"]: i for repo in [primary, *sorted(saved - {None, primary})] for i in digest.list_issues(repo)
-            }
-            _digest_cache = (now + 300, list(found.values()), False)
-        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
-            _digest_cache = (now + 20, _digest_cache[1] if _digest_cache else [], True)
+    cache = _digest_cache
+    if cache is not None and time.monotonic() < cache[0]:
+        return cache[1], cache[2]
+    if getattr(_digest_local, "stale_ok", False) and cache is not None and not repo_guard.is_remote():
+        if _digest_lock.acquire(blocking=False):  # 取り直しは、同時に1つだけ
+            threading.Thread(target=_refresh_digests, daemon=True, name="digests").start()
+        return cache[1], cache[2]
+    with _digest_lock:
+        if _digest_cache is None or time.monotonic() >= _digest_cache[0]:
+            _fetch_digests()
     return _digest_cache[1], _digest_cache[2]
 
 
+def _fetch_digests() -> None:
+    """一覧を取り直す（_digest_lock を持って呼ぶ）。"""
+    global _digest_cache
+    gen, now = _digest_gen, time.monotonic()
+    try:
+        primary = repo_guard.digest_repo() or os.environ.get("GH_REPO")
+        saved = {digest.saved_repo(f) for f in layout.book_folders(start.OUTPUT)}
+        known = _digest_cache[1] if _digest_cache else []  # 変わっていない Issue は、コメントを取り直さない
+        repos = [primary, *sorted(saved - {None, primary})]
+        found = {i["url"]: i for repo in repos for i in digest.list_issues(repo, known)}
+        fresh = (now + 300, list(found.values()), False)
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        fresh = (now + 20, _digest_cache[1] if _digest_cache else [], True)
+    if gen != _digest_gen:  # 取得中に画面の操作があった: 取れた一覧は古いかもしれないので、次の機会に取り直す
+        fresh = (0.0, *(_digest_cache or fresh)[1:])
+    _digest_cache = fresh
+    if not fresh[2]:  # 取れなかったときは、前に残した一覧のまま
+        _save_digests()
+
+
+def _refresh_digests() -> None:
+    """裏の取り直し（digest_issues が取った _digest_lock を、ここで放す）。中身が変わったら、画面へ知らせる。"""
+    before = _digest_cache
+    try:
+        _fetch_digests()
+    finally:
+        _digest_lock.release()
+    if before and _digest_cache and before[1:] != _digest_cache[1:]:
+        live.broadcast()
+
+
+def _patch_digests(change) -> None:
+    """画面の操作の結果を、次の取り直しを待たず、手元の一覧にすぐ反映する。"""
+    global _digest_cache, _digest_gen
+    _digest_gen += 1
+    if _digest_cache:
+        until, issues, error = _digest_cache
+        _digest_cache = (until, [change(i) for i in issues], error)
+        _save_digests()
+
+
+def warm_digests() -> None:
+    """立ち上げたとき、一覧を取り始める。前回の一覧があれば、変わったところを画面へ知らせる（stale_digests の裏の取り直し）。"""
+    with stale_digests():
+        digest_issues()
+
+
 def issue_title(url: str) -> str:
-    """サマリー Issue の今の題（頭の「サマリー: 」は外す）。GitHub で直されたら、画面の見出しも合わせる。分からなければ空。"""
+    """サマリー Issue の今の題（「（summary）」は外す）。GitHub で直されたら、画面の見出しも合わせる。分からなければ空。"""
     title = next((i["title"] for i in digest_issues()[0] if i["url"] == url), "")
-    return title.removeprefix(digest.TITLE_PREFIX).strip()
+    return issue_io.digest_name(title).strip()
 
 
 def result_files(folder: Path) -> dict:
@@ -801,7 +968,7 @@ def archived_books(shown: set[str]) -> tuple[list[dict], bool]:
         books.append(
             {
                 "name": f"サマリー Issue #{i['number']}",  # 作業フォルダの名前の代わり（一覧の中で重ならない）
-                "title": i["title"].removeprefix(digest.TITLE_PREFIX),
+                "title": issue_io.digest_name(i["title"]),
                 "label": "完了",
                 "detail": ARCHIVED_DETAIL,
                 "output": "issue",  # この画面から取れる PDF は無い
@@ -837,7 +1004,6 @@ def _state_target(name: str) -> tuple[int, str | None]:
 
 def set_issue_state(names: object, state: str) -> dict:
     """サマリー Issue を閉じる（state="closed"）・再オープンする（"open"）。一部が失敗しても、残りは続ける。削除はしない。"""
-    global _digest_cache
     if state not in ("open", "closed"):
         raise ValueError("指定が正しくありません")
     if not isinstance(names, list) or not 0 < len(names) <= MAX_STATE_NAMES:
@@ -860,10 +1026,8 @@ def set_issue_state(names: object, state: str) -> dict:
             continue
         done.append(name)
         changed.add(f"/{repo}/issues/{number}" if repo else f"/issues/{number}")
-    if _digest_cache and changed:  # 次の取り直しを待たず、画面にすぐ反映する
-        until, issues, error = _digest_cache
-        issues = [{**i, "state": state.upper()} if i["url"].endswith(tuple(changed)) else i for i in issues]
-        _digest_cache = (until, issues, error)
+    if changed:
+        _patch_digests(lambda i: {**i, "state": state.upper()} if i["url"].endswith(tuple(changed)) else i)
     return {"ok": True, "done": done, "failed": failed}
 
 
@@ -882,12 +1046,19 @@ def references_detail(folder: Path) -> str:
     return f"{head}（確認済み {checked}/{total}本）" if total else head
 
 
+FINISHING_UP = "仕上げ中"  # 「作業中」のうち、重要箇所を選び終わって PDF を作っているところ
+PLANNING_DETAIL = "章の分け方の案と質問を用意しています（数分かかります）"
+
+
 def book_status(folder: Path, has_open_issue: bool = False) -> tuple[str, str]:
-    """作業フォルダの状況を (ラベル, 詳細) で返す。回答待ちになるのは、質問の Issue が開いているものだけ。"""
+    """作業フォルダのファイルから分かる進み具合を (ラベル, 詳細) で返す。回答待ちになるのは、質問の Issue が開いているものだけ。
+
+    Claude が動いているか・中断したかは見ない。それも合わせた、画面に出す状態は book_state_of が決める。
+    """
     plan = folder / "articles.json"
     if not plan.is_file():
-        return "分け方の案を作成中", "章の分け方の案と質問を用意しています（数分かかります）"
-    data = json.loads(plan.read_text(encoding="utf-8"))
+        return "分け方の案を作成中", PLANNING_DETAIL
+    data = layout.read_plan(plan)
     targets = [a for a in data.get("articles", []) if a.get("target")]
     if not data.get("split", {}).get("approved") and has_open_issue:
         return (
@@ -909,10 +1080,66 @@ def book_status(folder: Path, has_open_issue: bool = False) -> tuple[str, str]:
         return "完了", ""
     if done == len(targets):
         return (
-            "仕上げ中",
+            FINISHING_UP,
             f"重要箇所は選び終わりました。このあと PDF を作ります（PDF {len(marked)}/{len(targets)}件）",
         )
     return "作業中", f"重要箇所の選定: {done}/{len(targets)}件（Claude が進めています）"
+
+
+def book_state_of(
+    folder: Path, info: dict, has_open_issue: bool | None = None, progress: str | None = None
+) -> tuple[State, Facts]:
+    """資料の、いまの状態と、判定の材料。info は MONITOR.info()、progress は book_status のラベル（読み直さないため）。
+
+    has_open_issue を省くと（操作の直前）、質問の Issue は開いているものとして見る（番号は、呼ぶ側が issue_number で確かめる）。
+    案づくりが終わっていない資料だけは、Issue の一覧で確かめる。
+    """
+    unfinished = (folder / PENDING_PLAN_MARK).is_file() and not approved_of(folder)
+    if has_open_issue is None:
+        has_open_issue = not unfinished or folder.name in issues_info()[0]
+    if progress is None:
+        progress = book_status(folder, has_open_issue)[0]
+    name = folder.name
+    running = (info.get("kinds") or {}).get(name, "work") if name in info["working"] else ""
+    has_plan = progress != LABEL[State.PLANNING]
+    halfway = progress in (LABEL[State.WORKING], FINISHING_UP)
+    facts = Facts(
+        has_plan=has_plan,
+        # 反映済みかが結果を左右するのは、回答待ちと、動いている間だけ。それ以外は読まない（一覧は全件を回るため）
+        approved=progress != LABEL[State.ASKING] and (not running or approved_of(folder)),
+        has_issue=has_open_issue,
+        unfinished_plan=unfinished,
+        has_targets=progress != LABEL[State.UNSTARTED],
+        complete=progress == LABEL[State.DONE],
+        running=running,
+        stopped=stopped_stage(folder),
+        queued=name in info["queued"],
+        waiting=name in info.get("waiting", ()),
+        importing=(not has_plan or unfinished) and _may_be_planning(folder),
+        resume_requested=halfway and not running and run_state.resume_requested(folder),
+    )
+    return book_state.classify(facts), facts
+
+
+def _may_be_planning(folder: Path) -> bool:
+    """案づくりが終わっていない資料で、案づくりが動いている（または、動き出すところ・リモートで分からない）か。"""
+    if (folder / PENDING_PLAN_MARK).is_file():  # 始めたあとは、claude-planning の印で分かる（終われば start.py が消す）
+        return (folder / PLANNING_MARK).is_file() and (repo_guard.is_remote() or import_running())
+    if repo_guard.is_remote():
+        return True  # 取り込みの Job の状況を取れないことがある。止まったと決めつけない
+    if import_running() and (folder / PLANNING_MARK).is_file():
+        return True
+    try:
+        return time.time() - folder.stat().st_mtime < STALL_GRACE
+    except OSError:
+        return True
+
+
+def stoppable(folder: Path, state: State, facts: Facts) -> bool:
+    """「作業を中断」を受けられるか。止める相手（動いている Claude・順番待ち）がいるときだけ。"""
+    if not book_state.allowed(state, Op.STOP):
+        return False
+    return import_running() if state is State.PLANNING else bool(facts.running) or facts.queued
 
 
 _issue_cache: tuple[float, dict[str, int], str] = (0.0, {}, "")
@@ -920,8 +1147,9 @@ _issue_cache: tuple[float, dict[str, int], str] = (0.0, {}, "")
 
 def drop_issue_cache() -> None:
     """Issue 一覧の使い回しを捨てる（作業が終わった知らせのあと、すぐ最新を見せるため）。"""
-    global _issue_cache, _digest_cache
+    global _issue_cache, _digest_cache, _digest_gen
     _issue_cache = (0.0, {}, "")
+    _digest_gen += 1
     if _digest_cache:  # できたばかりのサマリー Issue も取り直す（前の一覧は、取れなかったときのために残す）
         _digest_cache = (0.0, *_digest_cache[1:])
 
@@ -938,9 +1166,10 @@ def issues_info() -> tuple[dict[str, int], str]:
                 text=True,
                 encoding="utf-8",
                 check=True,
+                timeout=30,  # gh が固まっても、状況の表示を止めない
             ).stdout.strip()
             _issue_cache = (now, start.open_issues(), url)
-        except (OSError, subprocess.CalledProcessError, json.JSONDecodeError):
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
             _issue_cache = (now, {}, "")
     return _issue_cache[1], _issue_cache[2]
 
@@ -970,7 +1199,8 @@ def import_stalled(path: Path, running: bool, now: float | None = None) -> dict:
     return {"stalled": True, "detail": STALLED_DETAIL} if age > STALL_GRACE else {}
 
 
-def status_payload(output: Path | None = None, inbox: Path | None = None) -> dict:
+@stale_digests()
+def status_payload(output: Path | None = None, inbox: Path | None = None) -> dict:  # noqa: C901
     output, inbox = output or start.OUTPUT, inbox or start.INBOX
     with contextlib.suppress(OSError):
         layout.migrate(output)  # 古い置き場所（output/pdf/<名前>/）が残っていれば、出どころごとのフォルダへ移す
@@ -1039,6 +1269,7 @@ def status_payload(output: Path | None = None, inbox: Path | None = None) -> dic
                 "cancel_api": "/api/dismiss-failed",
             }
         )
+    visit_counts = visits.load(output)
     for folder in layout.book_folders(output):
         # PDF が無いのは、まだ取り込み前か、「サマリーIssueのみ」で仕上げて PDF を消したあと（後者は、一覧に出す）
         finished_issue_only = output_kind(folder) == "issue" and bool(digest_issue(folder))
@@ -1051,54 +1282,63 @@ def status_payload(output: Path | None = None, inbox: Path | None = None) -> dic
             and folder.name not in issues
             and folder.name not in working
             and folder.name not in queued
+            and not (folder / PENDING_PLAN_MARK).is_file()  # 案づくりが途中で落ちたものは、「中断」で出す
             and not import_running()
         ):
             continue  # 質問の Issue が閉じてあり、対象も決まっていない本は、取り扱わないと決めたもの。表示しない
-        notice = ""
-        requested = False  # 「再開」を Job に頼んで、起動を待っている（リモートだけ）
-        if label == "完了" and folder.name in working:
+        state, facts = book_state_of(folder, info, folder.name in issues, label)
+        requested = (
+            state is State.WORKING and not facts.running
+        )  # 「再開」を Job に頼んで、起動を待っている（リモートだけ）
+        if state is not State.WORKING or label != FINISHING_UP:
+            label = LABEL[state]
+        if state is State.FINISHING:
             # PDF はできているが、参考文献（リンクの確認・投稿）と Issue を閉じる作業が、このあとにある。終わるまで「完了」にしない
-            label, detail = "参考文献を確認中", references_detail(folder)
-        stage = stopped_stage(folder)
-        if stage and folder.name not in working:
-            label, detail = "中断", STOPPED_TEXT.get(stage, STOPPED_TEXT["work"])
-        elif label in ("作業中", "仕上げ中") and folder.name not in working and folder.name not in queued:
-            # 反映済みで仕上がっていないのに、Claude が動いていない（途中で止まった・画面を開き直した）
-            # PDF を作るのも Claude（pipeline.py）なので、「仕上げ中」のまま待っても進まない
-            requested = run_state.resume_requested(folder)
-            if requested:
-                label, detail = "作業中", "再開を依頼しました。まもなく始まります（数分かかることがあります）"
-            else:
-                label, detail = "中断", STOPPED_TEXT["halted"]
-        elif folder.name in info["waiting"]:
-            label, detail = "質問あり", "Claude から質問があります。返事をしてください"
-        elif folder.name in queued:
-            label, detail = (
-                "順番待ち",
-                f"ほかの資料の作業が終わり次第、自動で始めます（同時に進められるのは{MONITOR.max_running}件までです）",
+            detail = references_detail(folder)
+        elif state is State.PLANNING:
+            detail = PLANNING_DETAIL
+        elif state is State.STOPPED:
+            detail = STOPPED_TEXT.get(book_state.stop_stage(facts), STOPPED_TEXT["work"])
+        elif requested:
+            label, detail = LABEL[state], "再開を依頼しました。まもなく始まります（数分かかることがあります）"
+        elif state is State.WORKING and not facts.approved:
+            detail = "回答を確認しました。作業を始めるところです"
+        elif state is State.QUESTION:
+            detail = "Claude から質問があります。返事をしてください"
+        elif state is State.QUEUED:
+            detail = (
+                f"ほかの資料の作業が終わり次第、自動で始めます（同時に進められるのは{MONITOR.max_running}件までです）"
             )
-        elif info["kinds"].get(folder.name) == "change":
-            label, detail = "分け方を確認中", "Claude が、「分け方を変えたい」の内容を確かめています"
+        elif state is State.REVIEWING:
+            detail = "Claude が、「分け方を変えたい」の内容を確かめています"
         item: dict = {
             "name": folder.name,
             "label": label,
             "detail": detail,
             "working": folder.name in working or folder.name in queued or requested,  # 進みのバーを出し、自動で更新する
-            "stoppable": label != "中断" and (folder.name in working or folder.name in queued or planning(folder)),
-            "notice": notice,
+            "stoppable": stoppable(folder, state, facts),
+            "notice": "",
             "source": layout.LABELS[layout.book_kind(folder)],  # 出どころ（PDF / URL / 動画）。カードの名前の横に出す
         }
+        item["visits"] = visit_counts.get(
+            folder.name, 0
+        )  # 詳細ページを開いた回数（0回も出す）。出どころのバッジの右に出す
         if title := digest.saved_title(folder):
             item["title"] = (
                 title  # 回答のときに付けたタイトル。カードの見出しに出す（名前は、資料を探す鍵なので、そのまま）
             )
-        if label in ("作業中", "仕上げ中", "順番待ち", "中断") and folder.name in issues and approved_of(folder):
+        if (
+            book_state.allowed(state, Op.REOPEN)
+            and state is not State.FINISHING
+            and folder.name in issues
+            and approved_of(folder)
+        ):
             item["reopenable"] = True  # 回答を選び直す段階まで戻れる（質問の Issue が開いていて、回答を反映済みのとき）
         if urls := source_urls_of(folder):
             item["urls"] = urls  # 対象の URL（Web ページ・動画）。複数あれば、すべて
         if folder.name in queued:
             item["stop_label"] = (
-                "順番待ちをやめる"  # まだ作業は始まっていない。「作成中断」だと、動いているものを止めるように読める
+                "順番待ちをやめる"  # まだ作業は始まっていない。「作業を中断」だと、動いているものを止めるように読める
             )
         used = usage.summarize(folder)
         if used:
@@ -1110,14 +1350,16 @@ def status_payload(output: Path | None = None, inbox: Path | None = None) -> dic
         if label == "完了" and (refs := read_references(folder)):
             item["references"] = refs
         if label == "完了" and chat.available(folder):
-            item["chat"] = True  # 「よむ」のタイトルを、詳細を確認するページ（要約と「質問して確かめる」）へのリンクにする
+            item["chat"] = (
+                True  # 「よむ」のタイトルを、詳細を確認するページ（要約と「質問して確かめる」）へのリンクにする
+            )
         if label == "完了":
             item.update(result_files(folder))
         if label == "完了" and (url := digest_url(folder, repo_url)):
             item["digest_url"] = url  # PDF も作る仕上がり（両方）でも、一覧からすぐ開けるように
             if title := issue_title(url):
                 item["title"] = title
-        if label in ("回答待ち", "質問あり", "中断") and not item["working"]:
+        if book_state.allowed(state, Op.CANCEL):
             # 取りやめは、回答待ちのほか、中断した資料にも出す（やめたい資料が「中断」のまま残り続けないように）
             item["cancelable"] = True
             item["cancel_note"] = cancel_note(issues.get(folder.name))
@@ -1135,7 +1377,18 @@ def status_payload(output: Path | None = None, inbox: Path | None = None) -> dic
         for b in with_issue:
             if state := states.get(b["digest_url"]):
                 b["issue_state"] = state  # 「よむ」で、閉じる・再オープンを出す
+        notes = {i["url"]: i.get("chat_notes", 0) for i in digest_issues()[0]}
+        for b in with_issue:
+            b["notes"] = notes.get(b["digest_url"], 0)  # チャットで残したコメントの数（アクセスの右に出す）
         state_error = failed and any("issue_state" not in b for b in with_issue)
+        issues = digest_issues()[0]
+        by_url = {b["digest_url"]: {"name": b["name"], "title": b.get("title") or b["name"]} for b in with_issue}
+        for b in with_issue:  # 続きの資料: 親子は GitHub が正（よむの一覧は、親へのリンクと、続きの件数だけを見せる）
+            fam = continuation.family(issues, b["digest_url"], by_url)
+            if fam["parent"]:
+                b["parent"] = fam["parent"]
+            if fam["children"]:
+                b["children"] = len(fam["children"])
     order = {
         IMPORTING: 0,
         "変換できません": 0,
@@ -1151,8 +1404,10 @@ def status_payload(output: Path | None = None, inbox: Path | None = None) -> dic
         "中断": 4,
         "未着手": 6,
     }
+    done = {b["name"] for b in books if b["label"] == "完了"}
     return {
         "books": sorted(books, key=lambda b: (order.get(b["label"], 9), b["name"])),
+        "pins": pins.names(output, done),  # 「よむ」のピン止め（付けた順）。消えた資料・完了でない資料は出さない
         "repo_url": repo_url,
         "monitor": MONITOR.info(),
         **({"boot": BOOT_ID} if DEV else {}),  # 開発用: 立ち上げ直したら、画面が気づいて読み込み直す
@@ -1170,11 +1425,6 @@ STOPPED_TEXT = {
 }
 
 
-def planning(folder: Path) -> bool:
-    """取り込み（start.py）が、この本・号の分割案を作っている途中か。"""
-    return import_running() and not (folder / "articles.json").is_file() and not stopped_stage(folder)
-
-
 CANCEL_COMMENT = "<!-- cancelled -->\nユーザーの指示により、作成なしで閉じます。"
 
 
@@ -1188,7 +1438,7 @@ def cancel_note(number: int | str | None = None) -> str:
 
 IMPORTING = "取り込み中"  # 画面の状況名（inbox にあり、分割案づくりの前のもの）
 PENDING_CANCEL_LABEL = "取りやめる"
-TEXT_CANCEL_NOTE = "送った本文を取り消します（本文は残りません）。質問はまだ作られていません。"
+TEXT_CANCEL_NOTE = "この取り込みをやめ、送った本文を削除します（本文は残りません）。質問は作られません。"
 # 変換待ちの印の種類（web_to_pdf.request_kind）ごとの、画面の説明
 PENDING_DETAIL = {
     "web": "Web ページです。PDF に変換してから、章の分け方の案づくりに進みます",
@@ -1205,8 +1455,10 @@ FAILED_WHAT = {
 def cancel_pending_note() -> str:
     """取り込み待ちを「取りやめる」と何が起きるか（画面に出す）。Issue はまだ無いので、閉じるものはない。"""
     if repo_guard.is_remote():
-        return "送った PDF（Web ページ・動画なら、受け付けた URL）を削除します。質問はまだ作られていません。"
-    return "PDF を別の場所に移します（消しません。Web ページ・動画なら、受け付けた URL を取り消します）。質問はまだ作られていません。"
+        return (
+            "この取り込みをやめ、送った PDF（Web ページ・動画なら、受け付けた URL）を削除します。質問は作られません。"
+        )
+    return "この取り込みをやめます。質問は作られません。PDF は消えません。"
 
 
 def cancel_pending(name: str, output: Path | None = None, inbox: Path | None = None) -> dict:
@@ -1216,7 +1468,7 @@ def cancel_pending(name: str, output: Path | None = None, inbox: Path | None = N
     それは cancel_book の仕事）。順番待ち・変換中のものは、取り込みが動いていても取りやめられる
     （変換中なら、convert_pending が結果を捨てる）。URL などは、PDF にした時点で、出どころの記録だけの
     作業フォルダができるので、一緒に消す（残すと、同じ名前で送り直せない）。
-    クラウドは PDF を削除する（元は手元にある）。ローカルは、元の PDF がここにしか無いので work-gai/cancelled/ へ移す。
+    クラウドは PDF を削除する（元は手元にある）。ローカルは、元の PDF がここにしか無いので work-reading/cancelled/ へ移す。
     """
     output, inbox = output or start.OUTPUT, inbox or start.INBOX
     name = check_name(name)
@@ -1238,7 +1490,7 @@ def cancel_pending(name: str, output: Path | None = None, inbox: Path | None = N
                 shutil.move(str(pdf), str(dest / pdf.name))
                 where = "PDF を退避しました"
         except FileNotFoundError:  # ちょうど、取り込みが拾ったところ
-            raise ValueError("ちょうど案づくりが始まりました。「作成中断」してから、取りやめてください") from None
+            raise ValueError("ちょうど案づくりが始まりました。「作業を中断」してから、取りやめてください") from None
     else:
         where = (
             "送った本文を取り消しました"
@@ -1267,7 +1519,7 @@ def cancel_book(name: str, output: Path | None = None, inbox: Path | None = None
     """回答待ち、または中断した本を取りやめる。Issue に「作成なし」と書いて閉じ、保存してある PDF などを片づける。
 
     クラウドは、アップロードした PDF と作業フォルダを削除する（元の PDF は、手元にある）。
-    ローカルは、元の PDF がこのフォルダにしか無いので、消さずに work-gai/cancelled/ へ移す。
+    ローカルは、元の PDF がこのフォルダにしか無いので、消さずに work-reading/cancelled/ へ移す。
     Claude が動いている（順番待ちを含む）本は、断る（先に「中断」する）。作業が始まって、いまも動いている本は、取りやめられない。
     """
     global _issue_cache
@@ -1278,21 +1530,20 @@ def cancel_book(name: str, output: Path | None = None, inbox: Path | None = None
         raise ValueError("資料が見つかりません")
     info = MONITOR.info()
     if name in info["working"] or name in info["queued"]:
-        raise ValueError("Claude が動いている（または順番待ちの）ので、取りやめられません。先に「作成中断」してください")
-    stage = stopped_stage(folder)
-    approved = plan_path.is_file() and json.loads(plan_path.read_text(encoding="utf-8")).get("split", {}).get(
-        "approved"
-    )
-    # 動いていない（ここまでで、動いている・順番待ちは断った）のに、作業が始まっている本は「中断」。取りやめてよい
-    halted = bool(stage) or book_status(folder, False)[0] in ("作業中", "仕上げ中")
-    if approved and not halted:
+        raise ValueError(
+            "Claude が動いている（または順番待ちの）ので、取りやめられません。先に「作業を中断」してください"
+        )
+    state, facts = book_state_of(folder, info)  # 質問の Issue の番号は、下の issue_number が確かめる
+    if state is State.PLANNING:
+        raise ValueError("章の分け方の案を作っているところなので、取りやめられません。先に「作業を中断」してください")
+    if not book_state.allowed(state, Op.CANCEL):
         raise ValueError(
             "回答はすでに確定して、作業を始めています。取りやめは、回答待ちか、中断しているときだけできます"
         )
     try:
         number: int | None = issue_number(name)
     except IssueGone:
-        if stage != "plan":  # 章の分け方の案づくりの中断だけは、質問の Issue がまだ無くてよい
+        if book_state.stop_stage(facts) != "plan":  # 章の分け方の案づくりの中断だけは、質問の Issue がまだ無くてよい
             raise
         number = None
     if number is not None:
@@ -1300,6 +1551,8 @@ def cancel_book(name: str, output: Path | None = None, inbox: Path | None = None
         issue_io.close_issue(
             number, CANCEL_COMMENT, reason="not planned"
         )  # 先に閉じる（見張りが、この本を拾わないように）
+        if continuation.read(folder):  # 続きの資料: 親の子の一覧に、やめたものが残らないようにする
+            continuation.detach(number)
     _issue_cache = (0.0, {}, "")
     MONITOR.forget(plan_path)
     closed = f"質問（Issue #{number}）を閉じ、" if number is not None else ""
@@ -1317,7 +1570,7 @@ def cancel_book(name: str, output: Path | None = None, inbox: Path | None = None
 def approved_of(folder: Path) -> bool:
     """回答を反映済みか（articles.json の split.approved が空でない）。"""
     with contextlib.suppress(OSError, ValueError, AttributeError):
-        plan = json.loads((folder / "articles.json").read_text(encoding="utf-8"))
+        plan = layout.read_plan(folder / "articles.json")
         return bool(plan.get("split", {}).get("approved"))
     return False
 
@@ -1341,7 +1594,7 @@ def reopen_answers(name: str, output: Path | None = None) -> dict:
     _, start_item = split_start(issue_io.form(body))
     if start_item and start_item["checked"]:
         issue_io.edit_body(number, issue_io.toggle(body, [{**start_item, "checked": False}]))
-    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    plan = layout.read_plan(plan_path)
     plan.setdefault("split", {})["approved"] = []
     read_answers.write_plan(plan_path, plan)
     (folder / "claude-change.hash").unlink(missing_ok=True)
@@ -1359,11 +1612,11 @@ def stop_book(name: str, output: Path | None = None) -> dict:
     folder = layout.find_book(output or start.OUTPUT, name)
     if not folder.is_dir():
         raise ValueError("資料が見つかりません")
-    info = MONITOR.info()
-    if name in info["working"] or name in info["queued"]:
+    state, facts = book_state_of(folder, MONITOR.info())
+    if stoppable(folder, state, facts) and state is not State.PLANNING:
         MONITOR.interrupt(folder / "articles.json")
         return {"ok": True, "message": "中断しました。続けるときは「再開」を押してください"}
-    if planning(folder):
+    if stoppable(folder, state, facts):
         mark_stopped(folder, "plan")  # 取り込み（start.py）が印を見て、この資料の Claude だけを止める
         return {"ok": True, "message": "章の分け方の案づくりを中断しました。「再開」で、最初から作り直します"}
     raise ValueError("止める作業がありません（すでに終わっていませんか）")
@@ -1372,25 +1625,57 @@ def stop_book(name: str, output: Path | None = None) -> dict:
 def resume_book(name: str, output: Path | None = None) -> dict:
     """画面の「再開」。"""
     folder = layout.find_book(output or start.OUTPUT, name)
-    stage = stopped_stage(folder)
-    if stage == "plan":
+    state, facts = book_state_of(folder, MONITOR.info())
+    if state is State.STOPPED and book_state.stop_stage(facts) == "plan":  # 印が無くても（途中で落ちても）やり直せる
         return restart_plan(name, folder)
+    if not book_state.allowed(state, Op.RESUME) and state not in book_state.BUSY:
+        raise ValueError("中断していません（画面が古くなっています。更新して、確かめてください）")
     number = issue_number(name)
     return MONITOR.resume(folder / "articles.json", number)
 
 
+def _sent_with(name: str, folder: Path) -> dict[Path, bytes]:
+    """取り込むときに人が送った情報（出どころ・参考資料・つなぎ先・続きの元）を、{戻す場所: 中身} で返す。
+    案づくりをやり直すと作業フォルダは退避されるので、先に読んでおく。source.json は、種類（URL・動画・テキスト）も決める。
+    """
+    places = {
+        "source.json": folder / "source.json",
+        "supplements.json": start.INBOX / f"{name}{start.SUPPLEMENTS}",
+        "link.json": start.INBOX / f"{name}{start.LINK}",
+        "parent.json": start.INBOX / f"{name}{start.PARENT}",
+    }
+    sent = {dest: (folder / kept).read_bytes() for kept, dest in places.items() if (folder / kept).is_file()}
+    if parent := continuation.read(folder):  # 親につないだ記録は外す（作り直す質問を、あらためてつなぐ）
+        parent.pop("attached", None)
+        sent[places["parent.json"]] = json.dumps(parent, ensure_ascii=False).encode("utf-8")
+    return sent
+
+
 def restart_plan(name: str, folder: Path) -> dict:
-    """分割案の作成を、最初からやり直す。PDF を inbox に戻し、残りは work-gai/replaced/ に移す（Issue があれば閉じる）。"""
+    """分割案の作成を、最初からやり直す。PDF を inbox に戻し、残りは work-reading/replaced/ に移す（Issue があれば閉じる）。"""
     pdfs = [p for p in folder.glob("*.pdf") if p.stem == name]
     if not pdfs:
         raise ValueError("元の PDF が見つかりません。もう一度アップロードしてください")
+    sent = _sent_with(name, folder)
+    # 親がある資料は、閉じる質問の Issue を親から外す（作る前に止まっていれば、Issue は無い）
+    old = start.open_issues().get(name) if continuation.read(folder) else None
     REPLACED.mkdir(parents=True, exist_ok=True)
     hold = REPLACED / f"{name}-{datetime.now():%Y%m%d-%H%M%S}-{pdfs[0].name}"
     start.move_file(pdfs[0], hold)
-    (folder / STOP_MARK).unlink(missing_ok=True)
-    # この資料の案づくりは止めてあるので、ほかの取り込みが動いていても、作り直せる
-    prepare_replace(pdfs[0].name, during_import=True)
+    try:
+        # この資料の案づくりは止めてあるので、ほかの取り込みが動いていても、作り直せる
+        prepare_replace(pdfs[0].name, during_import=True)
+    except Exception:  # gh の失敗など。PDF を戻して「中断」に残す（戻さないと、一覧から消える）
+        folder.mkdir(parents=True, exist_ok=True)
+        start.move_file(hold, pdfs[0])
+        (folder / PENDING_PLAN_MARK).touch()
+        raise
+    if old is not None:
+        continuation.detach(old)
     start.INBOX.mkdir(exist_ok=True)
+    for dest, data in sent.items():  # PDF より先に戻す（取り込みは、PDF を見つけて動く）
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
     start.move_file(hold, start.INBOX / pdfs[0].name)
     message = start_import()  # すでに動いていれば、そちらが拾う
     if "始められませんでした" in message:
@@ -1497,6 +1782,25 @@ def check_name(name: str) -> str:
     return name
 
 
+class PinLimit(pins.PinLimit):
+    """ピンが5件を超える（別のタブ・端末で同時に付けたとき）。API は 409 で断る。"""
+
+
+def pin_book(name: str, pinned: bool, output: Path | None = None) -> dict:
+    """「よむ」の資料のピンを付ける・外す。付けられるのは、完了した資料（または、作業データが消えたサマリー Issue）だけ。"""
+    output = output or start.OUTPUT
+    name = check_name(name)
+    if pinned and not (layout.book_exists(output, name) or re.fullmatch(r"サマリー Issue #\d+", name)):
+        raise ValueError("この資料は見つかりません。画面を更新してください")
+    try:
+        alive = {f.name for f in layout.book_folders(output)} | {
+            p["name"] for p in pins.load(output) if re.fullmatch(r"サマリー Issue #\d+", p["name"])
+        }  # 作業データが消えた資料のピンは、ここでは判断できないので残す（一覧のほうで、出さない）
+        return {"ok": True, "pins": pins.set_pinned(output, name, pinned, alive)}
+    except pins.PinLimit as e:
+        raise PinLimit(str(e)) from e
+
+
 class IssueGone(ValueError):
     """質問の Issue が無い（閉じられた・消された）。やり直しても直らないので、画面は再試行しない。"""
 
@@ -1521,13 +1825,15 @@ def issue_payload(name: str) -> dict:
     """画面の回答フォームと、やりとり（Claude と人のコメント）。"""
     number = issue_number(name)
     data = issue_io.view(number)
-    form, start_item = split_start(issue_io.form(data["body"]))
+    items = issue_io.form(data["body"])
+    form, start_item = split_start(items)
     return {
         "ok": True,
         "number": number,
         "url": data.get("url", ""),
         "version": issue_io.version(data["body"]),
         "form": form,
+        "translate": translate_item(items),
         "title": digest.saved_title(layout.find_book(start.OUTPUT, name))
         or name,  # サマリー Issue の題（回答で変えられる）
         "started": bool(start_item and start_item["checked"]),  # GitHub で「作業開始OK」が付いている
@@ -1536,10 +1842,16 @@ def issue_payload(name: str) -> dict:
     }
 
 
+def translate_item(items: list[dict]) -> dict | None:
+    """「全文の和訳も作る」の項目。画面では、確定ボタンのすぐ上のスイッチにする（原文が英語でない資料・前の Issue には無い）。"""
+    return next((i for i in items if i["kind"] == "check" and i["text"].removesuffix(RECOMMENDED) == TRANSLATE), None)
+
+
 def split_start(items: list[dict]) -> tuple[list[dict], dict | None]:
-    """回答フォームの項目から、「4. 作業開始」の見出しと「作業開始OK」を外す（画面では「確定して作業を始める」ボタンにする）。"""
+    """回答フォームの項目から、「4. 作業開始」の見出しと、その項目を外す（画面では「確定して作業を始める」ボタンと、和訳のスイッチにする）。"""
     start_item = next((i for i in items if i["kind"] == "check" and i["text"] == START), None)
-    rest = [i for i in items if i is not start_item and not (i["kind"] == "h2" and "作業開始" in i["text"])]
+    apart = [i for i in (start_item, translate_item(items)) if i]
+    rest = [i for i in items if i not in apart and not (i["kind"] == "h2" and "作業開始" in i["text"])]
     return rest, start_item
 
 
@@ -1577,6 +1889,22 @@ def _digest_target(folder: Path) -> tuple[int, str | None] | None:
     return number, repo
 
 
+def chat_family(folder: Path, url: str) -> dict:
+    """詳細ページの「つながり」。サマリー Issue の親（続きの元）と、続きの資料。一覧を取れなかったときは error。"""
+    if not url:
+        return {"parent": None, "children": []}
+    issues, failed = digest_issues()
+    if failed and not issues:
+        return {"parent": None, "children": [], "error": True}
+    repo_url = issues_info()[1]
+    by_url = {}
+    for f in layout.book_folders(start.OUTPUT):
+        if u := digest_url(f, repo_url):
+            by_url[u] = {"name": f.name, "title": digest.saved_title(f) or f.name}
+    return continuation.family(issues, url, by_url)
+
+
+@stale_digests()
 def chat_info(name: str) -> dict:
     """詳細を確認するページに出す、資料の題・要約・参考文献・サマリー Issue。"""
     folder, title = _chat_book(name)
@@ -1588,9 +1916,20 @@ def chat_info(name: str) -> dict:
         "name": folder.name,
         "title": title,
         "source": layout.LABELS[layout.book_kind(folder)],
+        "urls": source_urls_of(folder),  # 共有した URL（Web ページ・動画の資料だけ。まとめた資料はすべて）
         "digest_url": url,
         "issue_state": issue_states()[0].get(url, "") if url else "",
+        "pins": pins.names(
+            start.OUTPUT, {f.name for f in layout.book_folders(start.OUTPUT)}
+        ),  # 詳細ページの「ピン止め」ボタン用
+        "visits": visits.load(start.OUTPUT).get(
+            folder.name, 0
+        ),  # このページを開いた回数（開いたときの加算は /api/visit）
+        "family": chat_family(folder, url),  # 親（続きの元）と続き。よむの詳細の「つながり」
         "summaries": read_summaries(folder),
+        "translations": translation.load(
+            folder
+        ),  # 全文の和訳（頼んだ資料だけ）。長いので、一覧（/api/status）には入れない
         "explainer": not repo_guard.is_remote(),  # 動画を作る欄を出すか（ローカル版だけ）
         "references": read_references(folder),
         "images": not repo_guard.is_remote(),  # 画像の添付は、ローカル版だけ
@@ -1600,21 +1939,24 @@ def chat_info(name: str) -> dict:
 
 
 def chat_ask(name: str, messages: object) -> dict:
-    """質問して確かめる。答えは、Markdown と、画面に出す HTML（markdown_lite。HTML は通さない）。"""
+    """質問して確かめる。答えは、Markdown と、画面に出す HTML（markdown_lite。HTML は通さない）と、検査済みの候補（parts）。"""
     folder, title = _chat_book(name)
     rows = messages if isinstance(messages, list) else []
     if repo_guard.is_remote() and any(isinstance(m, dict) and m.get("images") for m in rows):
         # 画面に入口は出していないが、直接呼ばれても断る
         raise ValueError("クラウド版では、画像は添付できません。PC で動かす版で聞いてください")
     answer = chat.ask(title, chat.context(folder), messages)
-    return {"ok": True, "text": answer, "html": markdown_lite.render(answer)}
+    text, parts = chat.split_parts(answer, chat.evidence_pool(folder))  # 候補の囲みは取り外し、通ったものだけ返す
+    return {"ok": True, "text": text, "html": markdown_lite.render(text), "parts": parts}
 
 
-def chat_draft(name: str, messages: object) -> dict:
-    """やり取りを、サマリー Issue に残すコメントの下書きにする（まだ投稿しない）。"""
+def chat_draft(name: str, messages: object, current: object = None) -> dict:
+    """やり取りを、サマリー Issue に残すコメントの下書きにする（まだ投稿しない）。人が積んだ下書き（current）があれば、それをまとめ直す。"""
     folder, title = _chat_book(name)
     if not _digest_target(folder):
         raise IssueGone("この資料には、サマリー Issue がありません")
+    if current:
+        return {"ok": True, "draft": chat.redraft(title, messages, current)}
     return {"ok": True, "draft": chat.draft(title, messages)}
 
 
@@ -1644,6 +1986,8 @@ def chat_comment(name: str, body: str, images: object = None) -> dict:
         timeout=60,
     ).stdout
     url = next((w for w in out.split() if w.startswith("https://")), "")
+    tail = f"/{repo}/issues/{number}" if repo else f"/issues/{number}"
+    _patch_digests(lambda i: {**i, "chat_notes": i.get("chat_notes", 0) + 1} if i["url"].endswith(tail) else i)
     return {"ok": True, "url": url, "message": "サマリー Issue にコメントしました"}
 
 
@@ -1710,7 +2054,7 @@ def _render_job(folder: Path, script: dict) -> None:
         explainer.write_status(folder, "done", f"{total:.0f}秒の動画を書き出しました")
     except explainer_render.RenderError as e:
         explainer.write_status(folder, "error", str(e))
-    except Exception as e:  # 想定外。詳細はログに残し、画面には次の一歩だけを出す
+    except Exception as e:  # noqa: BLE001  想定外。詳細はログに残し、画面には次の一歩だけを出す
         print(f"{type(e).__name__}: {e}", file=sys.stderr)
         explainer.write_status(folder, "error", "動画を書き出せませんでした。もう一度試してください")
     finally:
@@ -1800,7 +2144,7 @@ def save_answers(
     if start_item is None:
         return {"ok": False, "problems": ["Issue に「作業開始OK」の項目が見つかりません"]}
     candidate = issue_io.toggle(draft, [{**start_item, "checked": True}])
-    plan = json.loads((layout.find_book(output or start.OUTPUT, name) / "articles.json").read_text(encoding="utf-8"))
+    plan = layout.read_plan(layout.find_book(output or start.OUTPUT, name) / "articles.json")
     result = read_answers.evaluate_body(plan, candidate, human_note(data.get("comments", [])))
     if result.status == "incomplete":
         if draft != body:
@@ -1844,7 +2188,7 @@ $app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell
 
 
 def book_url(base: str, name: str, label: str) -> str:
-    """通知を押したときに開く URL（画面の bookURL と同じ形）。「完了」は「よむ」、ほかは「こたえる」。"""
+    """通知を押したときに開く URL（画面の bookURL と同じ形）。「完了」は「よむ」（詳細のページがあれば、画面が進む）、ほかは「こたえる」。"""
     return f"{base}/{'library' if label == '完了' else 'progress'}?book={quote(name, safe='')}"
 
 
@@ -1860,6 +2204,7 @@ def toast(title: str, text: str, url: str) -> None:
             capture_output=True,
             timeout=30,
             creationflags=subprocess.CREATE_NO_WINDOW,
+            check=False,
         )
 
 
@@ -1905,7 +2250,7 @@ def start_import() -> str:
             return "取り込みはすでに動いています"
         if not start.has_inbox_work():
             return "取り込む PDF がありません"
-        log = start.ROOT / "work-gai" / "start.log"
+        log = start.ROOT / "work-reading" / "start.log"
         log.parent.mkdir(exist_ok=True)
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         with log.open("w", encoding="utf-8") as f:
@@ -1916,6 +2261,7 @@ def start_import() -> str:
                 stderr=subprocess.STDOUT,
                 creationflags=flags,
             )
+        tie_to_me(_runner)
         return "取り込みを始めました（経過は画面の状況に出ます）"
 
 
@@ -2129,7 +2475,7 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, OSError, subprocess.SubprocessError) as e:
             self._json(400, error_body(e))
 
-    def _get(self) -> None:
+    def _get(self) -> None:  # noqa: C901
         page = render_page(urlparse(self.path).path, TOKEN)  # チャットは ?name= で資料を受け取る
         if page is not None:
             self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
@@ -2180,7 +2526,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._json(404, {"ok": False, "error": "not found"})
 
-    def do_POST(self) -> None:  # noqa: N802
+    def do_POST(self) -> None:  # noqa: C901, N802
         if not self._host_ok() or not self._post_ok():
             return
         try:
@@ -2190,6 +2536,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError(f"サイズが大きすぎます（{MAX_UPLOAD // 1024 // 1024}MBまで）")
                 name, data = parse_multipart(self.rfile.read(length), self.headers.get("Content-Type", ""))
                 replace = self.headers.get("X-Replace") == "1"  # 画面で警告を読んで、承認したときだけ付く
+                check_pdf(data)  # 断るものを、前の資料を片付ける前に断る
                 if replace and replace_warning(name) is not None:
                     prepare_replace(name)
                 dest = save_upload(name, data, replace=replace)
@@ -2208,6 +2555,7 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/upload-finish":
                 body = self._body_json(4096)
                 links = resolve_links(body.get("links"))  # PDF を置く前に確かめる
+                parent = resolve_parent(body.get("parent"), links=links)
                 dest = finish_upload(
                     str(body.get("id", "")),
                     str(body.get("name", "")),
@@ -2215,8 +2563,8 @@ class Handler(BaseHTTPRequestHandler):
                     int(body.get("chunks", 0)),
                     replace=body.get("replace") is True,
                     refs=body.get("refs"),
+                    before=attach_sidecars(links, parent),
                 )
-                attach_link(dest.stem, links)
                 start_import()
                 self._json(200, {"ok": True, "name": dest.name})
             elif self.path == "/api/url-list":
@@ -2235,18 +2583,23 @@ class Handler(BaseHTTPRequestHandler):
                 data = self._body_json(8192)
                 links = resolve_links(data.get("links"))
                 try:
-                    name = save_merge(links, str(data.get("name", "")), replace=data.get("replace") is True)
+                    name = save_merge(
+                        links,
+                        str(data.get("name", "")),
+                        replace=data.get("replace") is True,
+                        before=attach_sidecars(links),
+                    )
                 except NameTaken as e:
                     self._json(
                         200, {"ok": False, "exists": True, "name": e.name, "warning": e.warning, "error": str(e)}
                     )
                     return
-                attach_link(name, links)
                 start_import()
                 self._json(200, {"ok": True, "name": name})
             elif self.path == "/api/text":
                 data = self._body_json(MAX_TEXT_BODY)
                 links = resolve_links(data.get("links"))
+                parent = resolve_parent(data.get("parent"), links=links)
                 try:
                     name = save_text(
                         str(data.get("text", "")),
@@ -2254,13 +2607,13 @@ class Handler(BaseHTTPRequestHandler):
                         str(data.get("name", "")),
                         str(data.get("filename", "")),
                         replace=data.get("replace") is True,
+                        before=attach_sidecars(links, parent),
                     )
                 except NameTaken as e:
                     self._json(
                         200, {"ok": False, "exists": True, "name": e.name, "warning": e.warning, "error": str(e)}
                     )
                     return
-                attach_link(name, links)
                 start_import()
                 self._json(200, {"ok": True, "name": name})
             elif self.path == "/api/url":
@@ -2269,13 +2622,19 @@ class Handler(BaseHTTPRequestHandler):
                 urls = [str(u) for u in raw] if isinstance(raw, list) else None
                 replace = data.get("replace") is True  # 画面で警告を読んで、取り込み直すと答えたときだけ付く
                 links = resolve_links(data.get("links"))
+                parent = resolve_parent(data.get("parent"), links=links)
                 try:
                     if data.get("kind") == "video":
                         if repo_guard.is_remote():  # 入口は出していないが、直接呼ばれても断る
                             raise ValueError(
                                 "クラウド版では、YouTube の動画は取り込めません。PC で動かす版から送ってください"
                             )
-                        name = save_video(str(data.get("url", "")), str(data.get("name", "")), replace=replace)
+                        name = save_video(
+                            str(data.get("url", "")),
+                            str(data.get("name", "")),
+                            replace=replace,
+                            before=attach_sidecars(links, parent),
+                        )
                     else:
                         name = save_url(
                             str(data.get("url", "")),
@@ -2285,18 +2644,31 @@ class Handler(BaseHTTPRequestHandler):
                             if data.get("from_file") is True and not repo_guard.is_remote()
                             else 3,
                             replace=replace,
+                            before=attach_sidecars(links, parent),
                         )
                 except NameTaken as e:
                     self._json(
                         200, {"ok": False, "exists": True, "name": e.name, "warning": e.warning, "error": str(e)}
                     )
                     return
-                attach_link(name, links)
                 start_import()
                 self._json(200, {"ok": True, "name": name})
             elif self.path == "/answered":
                 name = check_name(str(self._body_json(4096).get("name", "")))
                 self._json(200, MONITOR.answer(name))
+            elif self.path == "/api/visit":  # 詳細ページを開いた回数を 1 増やす（開くたびに 1 回、ページから送る）
+                name = check_name(str(self._body_json(4096).get("name", "")))
+                if not layout.book_exists(start.OUTPUT, name):
+                    raise ValueError("この資料は見つかりません。画面を更新してください")
+                self._json(200, {"ok": True, "visits": visits.record(start.OUTPUT, name)})
+            elif self.path == "/api/pin":
+                data = self._body_json(4096)
+                if not isinstance(data.get("pinned"), bool):
+                    raise ValueError("ピンの指定が正しくありません")
+                try:
+                    self._json(200, pin_book(str(data.get("name", "")), data["pinned"]))
+                except PinLimit as e:
+                    self._json(409, {**error_body(e), "retry": False})
             elif self.path == "/api/cancel":
                 self._json(200, cancel_book(check_name(str(self._body_json(4096).get("name", "")))))
             elif self.path == "/api/cancel-pending":
@@ -2337,8 +2709,10 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path in ("/api/chat-ask", "/api/chat-draft"):
                 images = self.path == "/api/chat-ask" and not repo_guard.is_remote()
                 data = self._body_json(CHAT_IMAGE_BODY if images else CHAT_BODY)
-                fn = chat_ask if self.path == "/api/chat-ask" else chat_draft
-                self._json(200, fn(str(data.get("name", "")), data.get("messages")))
+                if self.path == "/api/chat-ask":
+                    self._json(200, chat_ask(str(data.get("name", "")), data.get("messages")))
+                else:
+                    self._json(200, chat_draft(str(data.get("name", "")), data.get("messages"), data.get("draft")))
             elif self.path == "/api/find":
                 self._json(200, find_issues(self._body_json().get("query")))
             elif self.path == "/api/related":
@@ -2461,6 +2835,10 @@ def main(argv: list[str] | None = None) -> int:
     if (msg := sync_setting_error()) is not None:
         print(f"エラー: {msg}", file=sys.stderr)
         return 1
+    if not repo_guard.is_remote():
+        global _digest_file
+        _digest_file = start.OUTPUT / ".digest-issues.json"
+        _load_digests()
     ALLOWED_HOSTS.clear()
     ALLOWED_HOSTS.update({f"127.0.0.1:{args.port}", f"localhost:{args.port}", *EXTRA_HOSTS})
     try:
@@ -2483,6 +2861,7 @@ def main(argv: list[str] | None = None) -> int:
         threading.Thread(target=notify_loop, args=(url,), daemon=True, name="notify").start()
         if not repo_guard.is_remote():  # 作業の終わりの知らせ（live.ping）を、画面へすぐ送る
             threading.Thread(target=live.watch_loop, args=(drop_issue_cache,), daemon=True, name="live").start()
+            threading.Thread(target=warm_digests, daemon=True, name="digests").start()  # 最初の表示を待たせない
         # リモートの集計を、一定時間ごとに拾う（DOPAGAKI_SYNC_BUCKET があるときだけ。無ければ何もしない）
         threading.Thread(target=reference_domains.sync_loop, daemon=True, name="domains-sync").start()
     else:

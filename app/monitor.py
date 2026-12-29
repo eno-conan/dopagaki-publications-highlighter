@@ -46,6 +46,14 @@ def mark_stopped(folder: Path, stage: str) -> None:
     (folder / STOP_MARK).write_text(json.dumps(data, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
+def _approved(plan_path: Path) -> bool:
+    """回答を反映済みか。読めないときは False。"""
+    try:
+        return bool(layout.read_plan(plan_path).get("split", {}).get("approved"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 class Monitor:
     def __init__(
         self,
@@ -74,11 +82,16 @@ class Monitor:
         self._began: dict[Path, float] = {}  # Claude を起動した時刻（所要時間の記録に使う）
         self._reap_lock = threading.Lock()
         self.interval = interval
+        # 順番待ちがあるとき、空きができたかを見る間隔（秒）。Issue は読まず、動いている数だけ見る
+        self.queue_poll = 3.0
         self._open_issues, self._evaluate, self._apply, self._launch = open_issues, evaluate, apply, launch
         self._launch_change, self._fetch = launch_change, fetch
         self._kind: dict[Path, str] = {}  # 動いている Claude の種類: "change"（意図の読み取り）/ "work"（作業）
         self._waiting: set[Path] = set()  # 意図を読み取って Issue に聞いたので、人の返事を待っているもの
         self._queued: set[Path] = set()  # 回答は揃ったが、ほかの本・号の Claude が動いているので、順番を待っているもの
+        # 意図の読み取りが終わり、結果（質問した・Issue を作り直した）を知るための、Issue の読み直しを待っているもの
+        self._settling: set[Path] = set()
+        self._recheck = threading.Event()  # 読み直しを、定期の確認を待たずに行う合図（1回分）
         self._output = output
         self.running: dict[Path, subprocess.Popen] = {}
         self._starting: set[Path] = set()  # 反映してから、Claude を起動し終えるまでのもの
@@ -122,12 +135,51 @@ class Monitor:
                 usage.record(folder, kind, log, self._began.get(plan_path, time.time()), time.time(), code)
                 if kind == "work" and read_answers.split_question(folder) is not None:
                     self._waiting.add(plan_path)  # 分け方を聞いて終わった。次の確認を待たずに「質問あり」にする
+                if kind == "change" and not self.remote:
+                    self._review_ended(plan_path, code)
                 if self.remote:
                     run_state.clear_running(folder)
                     if code == 0 and kind == "work":
                         run_state.mark_finished(folder)
                 # 開いている画面へ、終わったことを知らせる（仕上げの知らせは、Claude が動いている間に届くため）
                 live.ping()
+
+    def _review_ended(self, plan_path: Path, code: int) -> None:
+        """意図の読み取りが終わった。そのまま作業まで進めた（反映済み）なら、何もしない。
+
+        異常終了は「中断」にする。質問は届いていないので、返事は待てない。自動でやり直すと利用枠を使い切りかねないので、人の「再開」を待つ。
+        """
+        folder = plan_path.parent
+        # 中断の印があれば、人が止めたもの（止める直前に正常終了していても）。読み直しも待たず、印も上書きしない
+        if not folder.is_dir() or _approved(plan_path) or stopped_stage(folder):
+            return
+        if code == 0:
+            self._settling.add(plan_path)
+            self._recheck.set()
+        else:
+            mark_stopped(folder, "change")
+
+    def _settle(self, plan_path: Path) -> None:
+        """読み直し待ちを外す（状態が決まった）。待っていたときだけ、画面に知らせる。"""
+        if plan_path in self._settling:
+            self._settling.discard(plan_path)
+            live.ping()
+
+    def _review_was_cut_off(self, plan_path: Path) -> bool:
+        """前に起動したサーバーの意図の読み取りが、サーバーと一緒に途中で止まったか。質問は届いていないので、返事は待てない。
+
+        この見張りが起動したものは、終わり方を _reap が見ている。
+        作業中の Claude が質問した印（SPLIT_QUESTION）があれば、それより前に止まったログは、いまの質問とは関係ない。
+        """
+        if self.remote or plan_path in self._kind:
+            return False
+        log, asked = plan_path.parent / "claude-change.log", plan_path.parent / read_answers.SPLIT_QUESTION
+        try:
+            if asked.is_file() and log.stat().st_mtime < asked.stat().st_mtime:
+                return False
+        except OSError:
+            return False
+        return usage.cut_off(log)
 
     def _started(self, plan_path: Path, kind: str) -> None:
         """Claude を起動した直後の記録。リモートでは、別のコンテナからも分かるよう、ファイルにも残す。"""
@@ -161,7 +213,7 @@ class Monitor:
         finally:
             self._starting.discard(plan_path)
 
-    def _process(self, plan_path: Path, number: int) -> read_answers.Result | None:
+    def _process(self, plan_path: Path, number: int) -> read_answers.Result | None:  # noqa: C901
         """1つの本・号を確認し、揃っていれば反映して Claude を起動する。すでに動いていれば None。"""
         with self._lock:  # 定期の確認と画面のボタンが重なっても、二重に起動しない
             proc = self.running.get(plan_path)
@@ -171,9 +223,11 @@ class Monitor:
                 return None  # 画面で中断した（「再開」されるまで触らない）
             if self.remote and run_state.running_kind(plan_path.parent):
                 return None  # 別のコンテナで、Claude が動いている
-            plan = json.loads(plan_path.read_text(encoding="utf-8"))
+            plan = layout.read_plan(plan_path)
             if plan.get("split", {}).get("approved"):
                 return None  # すでに反映済み
+            # 読み直し待ち（_settling）は、次の状態が決まってから外す。先に外すと、その間（gh を呼ぶ間）や、
+            # 途中で失敗したあとに、「回答待ち」に見える
             result = self._evaluate(plan, number)
             if result.status == "ready" and read_answers.split_question(plan_path.parent) == number:
                 # 作業中の Claude が分け方を聞いた。「分け方を変えたい」が付いていなくても、返事を分け方の確認に回す
@@ -181,15 +235,22 @@ class Monitor:
             if result.status == "change":
                 content = self._fetch(number)
                 digest = read_answers.content_digest(content)
+                if self._handed_digest(plan_path) == digest and self._review_was_cut_off(plan_path):
+                    mark_stopped(plan_path.parent, "change")
+                    self._settle(plan_path)
+                    return None
                 if self._handed_digest(plan_path) == digest:  # 同じ内容で、何度も起動しない
                     self._waiting.add(plan_path)
+                    self._settle(plan_path)
                 elif self._busy():
                     self._queued.add(plan_path)  # 順番待ち（次の確認で、空いていれば渡す）
+                    self._settle(plan_path)
                 else:
                     self._queued.discard(plan_path)
                     self._waiting.discard(plan_path)
                     (plan_path.parent / "claude-change.hash").write_text(digest, encoding="utf-8")
                     self.running[plan_path] = self._launch_change(plan_path, number)
+                    self._settle(plan_path)  # _started のあとだと、すぐ終わった新しい確認の読み直し待ちを消しかねない
                     self._started(plan_path, "change")
                     print(
                         f"[{datetime.now():%H:%M:%S}] Issue #{number} に「分け方を変えたい」が付いています。"
@@ -202,11 +263,13 @@ class Monitor:
                 self._queued.discard(plan_path)
             if result.status == "ready" and self._busy():
                 self._queued.add(plan_path)  # 順番待ち。反映もまだしない（次の確認で、空いていれば始める）
+                self._settle(plan_path)
             elif result.status == "ready":
                 self._queued.discard(plan_path)
                 with self._starting_work(plan_path):
                     self._apply(plan_path, plan, result, number)
                     self.running[plan_path] = self._launch(plan_path, number)
+                    self._settle(plan_path)
                     self._started(plan_path, "work")
                 # 起動したウィンドウに出る
                 print(
@@ -214,9 +277,11 @@ class Monitor:
                     f"「{plan_path.parent.name}」の分割・ハイライト作業を開始しています。",
                     flush=True,
                 )
+            if result.status not in ("ready", "change"):
+                self._settle(plan_path)
             return result
 
-    def answer(self, name: str) -> dict:
+    def answer(self, name: str) -> dict:  # noqa: C901
         """画面の「GitHub の回答を読み込む」と、返事・確定のあとの確認。
 
         次の確認を待たずに、いま Issue を読む。足りないところは problems で返す。
@@ -273,7 +338,7 @@ class Monitor:
                 return {"ok": False, "problems": ["質問が見つかりません（すでに閉じていませんか）"]}
             if stopped_stage(plan_path.parent):
                 return {"ok": False, "problems": ["中断しています。続けるときは「再開」を押してください"]}
-            plan = json.loads(plan_path.read_text(encoding="utf-8"))
+            plan = layout.read_plan(plan_path)
             kind = run_state.running_kind(plan_path.parent)
             if kind == "change":
                 return {"ok": True, "message": "Claude が内容を確かめています。終わると「質問あり」に変わります"}
@@ -304,6 +369,8 @@ class Monitor:
             if proc is not None and proc.poll() is None:
                 stage = self._kind.get(plan_path, "work")
                 kill_tree(proc)
+            elif plan_path in self._settling:
+                stage = "change"
             elif plan_path in self._queued:
                 stage = "queued"
             elif self.remote and run_state.running_kind(plan_path.parent):
@@ -312,7 +379,10 @@ class Monitor:
                 raise ValueError("止める作業がありません（すでに終わっていませんか）")
             self._queued.discard(plan_path)
             self._waiting.discard(plan_path)
+            self._settling.discard(plan_path)
             mark_stopped(plan_path.parent, stage)
+            if not self.remote:
+                self._reap()  # いま後始末を済ませる。遅れて走ると、選び直し・再開のあとに、また「中断」にしかねない
             return stage
 
     def resume(self, plan_path: Path, number: int) -> dict:
@@ -325,7 +395,7 @@ class Monitor:
                 return {"ok": True, "message": "すでに作業中です。再開の操作は要りません"}
             if not self._can_launch and run_state.resume_requested(folder):
                 return {"ok": True, "message": "すでに再開を依頼しています。まもなく始まります"}
-            approved = json.loads(plan_path.read_text(encoding="utf-8")).get("split", {}).get("approved")
+            approved = layout.read_plan(plan_path).get("split", {}).get("approved")
             if not stopped_stage(folder) and not approved:
                 raise ValueError("中断していません")  # 反映済みなら、印が無くても（途中で止まったものを）再開できる
             if approved and self._busy():  # 空きが無い。印は外さない
@@ -359,6 +429,7 @@ class Monitor:
         with self._lock:
             self._waiting.discard(plan_path)
             self._queued.discard(plan_path)
+            self._settling.discard(plan_path)
             self._kind.pop(plan_path, None)
             proc = self.running.get(plan_path)
             if proc is not None and proc.poll() is not None:
@@ -367,9 +438,13 @@ class Monitor:
     def tick(self) -> list[str]:
         """1回確認する。反映して Claude を起動した本・号の名前を返す。"""
         started = []
+        self._recheck.clear()  # ここで読み直す。失敗したら、次は定期の確認で行う（gh を呼び続けない）
         try:
             layout.migrate(self._out())  # 古い置き場所が残っていれば、出どころごとのフォルダへ移す
             issues = self._open_issues()
+            for p in list(self._settling):
+                if p.parent.name not in issues or _approved(p):
+                    self._settle(p)  # 質問の Issue が閉じた、または反映済み。下の確認の対象にならない
             for plan_path, number in start.pending_books(issues, self._out()):
                 result = self._process(plan_path, number)
                 if result is not None and result.status == "ready" and plan_path not in self._queued:
@@ -400,7 +475,7 @@ class Monitor:
                 continue
             if run_state.running_kind(folder) or run_state.attempts(folder) >= run_state.MAX_ATTEMPTS:
                 continue
-            plan = json.loads(plan_path.read_text(encoding="utf-8"))
+            plan = layout.read_plan(plan_path)
             if not plan.get("split", {}).get("approved") or self._busy():
                 continue
             with self._lock:
@@ -457,13 +532,34 @@ class Monitor:
             time.sleep(beat)
 
     def loop(self) -> None:
+        # 想定外の失敗でも、見張りを止めない（止まると、順番待ちが二度と始まらない）
         while not self._stop.is_set():
             try:
                 self.tick()
-            except Exception as e:  # noqa: BLE001  想定外の失敗でも、見張りを止めない（止まると、順番待ちが二度と始まらない）
-                self.error = f"Issue の確認で想定外の失敗がありました。自動でやり直します（{type(e).__name__}）"
-                print(f"[{datetime.now():%H:%M:%S}] 見張りの確認で例外: {e!r}", flush=True)
-            self._stop.wait(self.interval)
+            except Exception as e:  # noqa: BLE001
+                self._record_unexpected(e)
+            try:
+                self._wait_next(hurry=not self.error)
+            except Exception as e:  # noqa: BLE001
+                self._record_unexpected(e)
+                self._stop.wait(self.queue_poll)  # 失敗が続いても、休みなく回り続けない
+
+    def _record_unexpected(self, e: Exception) -> None:
+        self.error = f"Issue の確認で想定外の失敗がありました。自動でやり直します（{type(e).__name__}）"
+        print(f"[{datetime.now():%H:%M:%S}] 見張りの確認で例外: {e!r}", flush=True)
+
+    def _wait_next(self, hurry: bool = True) -> None:
+        """次の確認まで待つ。順番待ちがあるときは、空きができた時点で（定期の確認を待たずに）戻る。
+
+        hurry=False（直前の確認が失敗した）では、順番待ちがあっても早めない（gh を呼び続けない）。
+        """
+        deadline = time.monotonic() + self.interval
+        while not self._stop.is_set():
+            left = deadline - time.monotonic()
+            self._reap()  # 画面を開いていなくても、終わった Claude の後始末をする
+            if left <= 0 or self._recheck.is_set() or (hurry and self._queued and not self._busy()):
+                return
+            self._stop.wait(min(left, self.queue_poll))
 
     def start_thread(self) -> threading.Thread:
         t = threading.Thread(target=self.loop, daemon=True, name="monitor")
@@ -476,7 +572,8 @@ class Monitor:
     def info(self) -> dict:
         self._reap()  # ローカルでは、ここ（画面の状況の取得）で、終わった Claude の使用量を記録する
         elsewhere = run_state.running_books(self._out()) if self.remote else {}  # 別のコンテナで動いているもの
-        own = {p.parent.name: "work" for p in list(self._starting)}
+        own = {p.parent.name: "change" for p in list(self._settling)}
+        own |= {p.parent.name: "work" for p in list(self._starting)}
         own |= {
             p.parent.name: self._kind.get(p, "work") for p, proc in list(self.running.items()) if proc.poll() is None
         }

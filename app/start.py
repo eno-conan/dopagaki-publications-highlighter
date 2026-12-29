@@ -27,12 +27,12 @@ from pathlib import Path
 
 import web_to_pdf
 from core import layout, live, repo_guard, usage
-from core.proc import PLANNING_MARK, STOP_MARK, kill_tree, parallel_limit
+from core.proc import PENDING_PLAN_MARK, PLANNING_MARK, STOP_MARK, kill_tree, parallel_limit, tie_to_me
 
 ROOT = Path(__file__).resolve().parent.parent
 INBOX = ROOT / "inbox"
 OUTPUT = ROOT / "output"
-WORK = ROOT / "work-gai"  # 一時ファイルの置き場所（コミットしない）
+WORK = ROOT / "work-reading"  # 読み物（取り込み〜Issue 作成）の一時ファイルの置き場所。コミットしない（開発の作業は work-dev/）
 
 
 def scratch_dir(name: str) -> Path:
@@ -41,7 +41,7 @@ def scratch_dir(name: str) -> Path:
 
 
 def clean_scratch(name: str) -> bool:
-    """本・号の一時フォルダを消す。消したら True。work-gai/ の外や、work-gai/ そのものは消さない。"""
+    """本・号の一時フォルダを消す。消したら True。work-reading/ の外や、work-reading/ そのものは消さない。"""
     folder = scratch_dir(name).resolve()
     if not name or folder.parent != WORK.resolve() or not folder.is_dir():
         return False
@@ -51,6 +51,7 @@ def clean_scratch(name: str) -> bool:
 
 ISSUE_TITLE = "取り込み確認: "
 POLL_SECONDS = 1.0  # 案づくりの Claude が終わったか・中断されたかを、確かめる間隔
+PARENT = ".parent.json"  # inbox で、続きの元（親のよみもの）。本の作業フォルダでは parent.json
 LINK = ".link.json"  # inbox で、つなぎ先（既存のサマリー Issue）。本の作業フォルダでは link.json
 SUPPLEMENTS = (
     ".supplements.json"  # inbox で、PDF（<名前>.pdf）に添えた参考資料の URL。本の作業フォルダでは supplements.json
@@ -75,7 +76,7 @@ AGENTS.md と docs/workflow.md の「自動で進める」の手順に従い、�
 1. `uv run --directory app python plan_issue.py --pdf ../output/{kind}/{stem}/{stem}.pdf` で分割案を作る
    - 書籍（章に分かれた本）は `--unit book --auto-merge` を付ける。雑誌は付けない
    - 目次（しおり）が無くても、`plan_issue.py` が本文から章の見出しを探して案を作る（見つからなければ全体を1記事にする）。案には「目次が無かったため、本文から推定」と記録され、Issue にも出る。人に聞き返さず、そのまま Issue まで進める
-   - Web ページ（`output/url/`）は、`plan_issue.py` が基準どおりに分ける（10ページ以下は分けない。超えるときは、見出しで5ページ以上ごと）。`--ranges` で分け直さない（区切りのページは変えずに、章名を直すのはよい）
+   - Web ページ（`output/url/`）は、`plan_issue.py` が基準どおりに分ける（URL が複数なら境目で必ず区切る。本文でない部分・付録は別の記事にして対象外を提案。本文が10ページ以下は分けない。超えるときは、見出しで5ページ以上ごと）。`--ranges` で分け直さない（区切りのページは変えずに、章名を直すのはよい）
    - それ以外は、本文を読んで、推定が明らかにおかしいとき（章が見落とされているなど）だけ、`--ranges FIRST-LAST:章名` で作り直してよい。あとは人が Issue の「分け方を変えたい」で直す
 2. 対象の本文を読んで把握し、読み方の推奨（目的、重点にする章）を決める。目的の推奨は、docs/workflow.md の「目的の推奨（ベースの振り分け）」に従う
 3. `uv run --directory app python ask_issue.py --plan ../output/{kind}/{stem}/articles.json --title "{stem}" --purpose <目的> --emphasis <重点のID> --create` で、質問の Issue を作る
@@ -85,7 +86,7 @@ AGENTS.md と docs/workflow.md の「自動で進める」の手順に従い、�
 `output/{kind}/{stem}/link.json` があれば、これは、すでにサマリー Issue になっている資料（`items`: `url`・`title`・`created`。作成日の古い順）をまとめる取り込み。本文は、新しい情報か、それらの Issue の中身をつなげた文書。`gh issue view <url>` で元の要約を読み、共通点・違い・食い違いを見る。作成日が離れているものは、新旧の食い違いを、時系列で（古い順に）書く。読み方の推奨は、この見方で決める。元の Issue は書き換えない。
 `output/{kind}/{stem}/supplements.json` があれば、人が PDF に添えた参考資料の URL（`urls`）。本文と同じく読んで、読み方の推奨を決める助けにする。参考資料は、分け方の対象にも、マーカーの対象にもしない。開けない URL は、飛ばして先へ進み、最後の報告に書く。
 重要箇所の選定は、まだ始めない（人が回答してから、見張りが続きを進める）。人の判断（分け方の承認・対象・読み方）は決めない。
-作業中に作る一時ファイル（本文の抜き出し・下書き・使い捨てのスクリプト）は、`work-gai/{stem}/` に作る（作業が終わると自動で消える）。
+作業中に作る一時ファイル（本文の抜き出し・下書き・使い捨てのスクリプト）は、`work-reading/{stem}/` に作る（作業が終わると自動で消える）。
 Issue にコメントを書くときは、本文の1行目を必ず `<!-- claude -->` だけにする（人のコメントと見分けるため）。
 Bash は、1回に1つのコマンドだけを実行する（`cd` や `&&`・`|` でつながない。許可されず、作業がそこで止まる）。ファイルの中身は Read で読む。
 """
@@ -133,7 +134,7 @@ def move_to_output(pdf: Path, output: Path = OUTPUT) -> Path:
         if not any(dest.parent.iterdir()):
             dest.parent.rmdir()  # 空のフォルダが残ると、同じ名前で送り直せない
         raise
-    for suffix, kept in ((SUPPLEMENTS, "supplements.json"), (LINK, "link.json")):
+    for suffix, kept in ((SUPPLEMENTS, "supplements.json"), (LINK, "link.json"), (PARENT, "parent.json")):
         extra = pdf.with_name(pdf.stem + suffix)
         if extra.is_file():
             move_file(extra, dest.parent / kept)
@@ -173,7 +174,7 @@ def pending_books(issues: dict[str, int], output: Path = OUTPUT) -> list[tuple[P
         plan = layout.find_book(output, name) / "articles.json"
         if not plan.is_file():
             continue
-        approved = json.loads(plan.read_text(encoding="utf-8")).get("split", {}).get("approved")
+        approved = layout.read_plan(plan).get("split", {}).get("approved")
         if not approved:
             found.append((plan, number))
     return found
@@ -208,7 +209,9 @@ def start_planning(moved: Path) -> Planning:
             text=True,
             encoding="utf-8",
         )
+    tie_to_me(proc)
     (moved.parent / PLANNING_MARK).touch()
+    (moved.parent / PENDING_PLAN_MARK).touch()
     return Planning(proc, moved, log, began)
 
 
@@ -220,7 +223,7 @@ def finish_planning(job: Planning, code: int) -> None:
         print(f"   Claude が異常終了しました（終了コード {code}）。経過: {job.log}")
 
 
-def plan_inbox() -> bool:
+def plan_inbox() -> bool:  # noqa: C901
     """inbox が空になるまで、分割案づくりを並行して進める。移せなかった PDF があれば False。
 
     空いた枠ができるたびに inbox を見直すので、動いている間に届いた PDF・URL も取りこぼさない。
@@ -259,7 +262,7 @@ def plan_inbox() -> bool:
             (job.pdf.parent / PLANNING_MARK).unlink(missing_ok=True)
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:  # noqa: C901
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     p = argparse.ArgumentParser(description="inbox の PDF を取り込み、回答待ちの見張りを起動する")

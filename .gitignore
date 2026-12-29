@@ -4,6 +4,8 @@
 # 会計の記載例（架空）と、別表四の関係図は、PDF もコミットする（オリジナルの説明資料で、著作物のPDFではない）
 !accounting/記載例/*記載例（架空）.pdf
 !accounting/記載例/別表四のひも付き図.pdf
+# 消費税の解説（国税庁の資料をつないだ自作の説明資料）の PDF も、コミットする
+!accounting/消費税/消費税の基本.pdf
 
 # 動画（デモの録画など。大きいのでコミットしない）
 *.mp4
@@ -11,14 +13,16 @@
 # 生成物。highlights/*.json から build_issue.py でいつでも作り直せる
 **/highlights/*.html
 
-# Claude が作業中に作る一時ファイル（本文の抜き出し、下書き、スクリプトなど）。中身はコミットしない
+# 作業中の一時ファイル（本文の抜き出し、下書き、スクリプトなど）。中身はコミットしない
+# work-reading/ は読み物（取り込み〜Issue 作成）、work-dev/ は開発（機能追加・バグ改修・試作・調査）
 # フォルダ自体は .gitkeep で残す（GitHub 上でも存在を確認できるように）
-work-gai/*
-!work-gai/.gitkeep
-# 画面の見た目の確認（ui_tour.py）のまとめだけはコミットする。中のスクリーンショットや作業用の入れ物は、コミットしない
-!work-gai/ui-tour/
-work-gai/ui-tour/*
-!work-gai/ui-tour/ui-tour.pdf
+work-reading/*
+!work-reading/.gitkeep
+work-dev/*
+!work-dev/.gitkeep
+# いまの画面のキャプチャ集（ui_tour.py が作る PDF）は、コミットする
+app-captures/*
+!app-captures/ui-tour.pdf
 
 # Python / uv
 .venv/
@@ -41,13 +45,20 @@ eval/cases/*/source.txt
 # 参考文献の集計を、最後にバケットと合わせた時刻（reference_domains.py）
 output/.reference-domains.synced
 
+# サマリー Issue の一覧の控え（web.py。次に立ち上げたとき、GitHub を待たずに画面を出すため）
+output/.digest-issues.json
+
 # 見張り（watch.py）が起動した Claude の経過
 **/claude-run.log
+**/claude-run-*.log
 **/claude-plan.log
 **/claude-change.log
+**/claude-change-*.log
 **/claude-change.hash
 **/claude-split-question
 **/claude-stopped.json
+**/claude-planning
+**/claude-plan-pending
 
 # 使用例のPDF（架空の内容。examples/make_sample.py で作った）だけはコミットする
 !examples/**/*.pdf

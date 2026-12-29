@@ -169,7 +169,7 @@ def find_comment_id(issue: int, ref_id: str, mark=marker, repo: str | None = Non
     repo: Issue のあるリポジトリ（`owner/name`）。サマリー Issue は、質問の Issue と別のリポジトリにある。
     """
     for c in list_comments(issue, repo):
-        if mark(ref_id) in c["body"]:
+        if c["body"].lstrip().startswith(mark(ref_id)):  # 本文で目印に触れただけのコメントは、書き換えない
             return c["id"]
     return None
 
@@ -202,7 +202,7 @@ def sync_combined(issue: int, body: str, repo: str | None = None) -> str:
     消すのは、この目印のコメントだけ。
     """
     comments = list_comments(issue, repo)
-    mine = [c for c in comments if marker(COMBINED_ID) in c["body"]]
+    mine = [c for c in comments if c["body"].lstrip().startswith(marker(COMBINED_ID))]
     api = api_repo(repo)
     if mine and comments[-1]["id"] == mine[-1]["id"]:
         if mine[-1]["body"].strip() == body.strip():
@@ -277,7 +277,7 @@ def run_combined(args: argparse.Namespace) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:  # noqa: C901
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     p = argparse.ArgumentParser(description="参考文献JSONを Issue のコメントにする（既定は表示だけ）")

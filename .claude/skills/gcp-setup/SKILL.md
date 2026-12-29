@@ -166,9 +166,9 @@ gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name=
 
 ## 8. 更新（デプロイ）
 
-**デプロイは CI が行う。PC から直接は行わない。** `main` に、`app/`・`docs/`・`Dockerfile` などの変更が入ると、`.github/workflows/deploy.yml` が、テスト（ruff・pytest）→ イメージの build と push（タグはコミットの SHA）→ サービスと2つの Job のイメージの入れ替え、まで行う。動いている Job は止まらない（次の実行から新しいイメージ）。入れ替えたあと、開いている画面は再読み込みする。
+**デプロイは CI が行う。PC から直接は行わない。** 自動では動かない（費用を抑えるため、`push` の起動をコメントアウトしてある）。Actions の「Deploy」→「Run workflow」を `main` で始めると、`.github/workflows/deploy.yml` が、テスト（ruff・pytest）→ イメージの build と push（タグはコミットの SHA）→ サービスと2つの Job のイメージの入れ替え、まで行う。動いている Job は止まらない（次の実行から新しいイメージ）。入れ替えたあと、開いている画面は再読み込みする。
 
-- 状況は、GitHub の Actions の「Deploy」で見る。失敗したら、ログを見て直し、`main` に入れ直す（または「Re-run」）
+- 状況は、GitHub の Actions の「Deploy」で見る。失敗したら、ログを見て直し、`main` に入れてから、もう一度「Run workflow」（一時的な失敗なら「Re-run」）
 - インフラ（`infra/`）を変えたときだけ、PC で `terraform apply`。Terraform は、イメージの変更を無視する設定なので、CI の入れ替えを元に戻さない
 - 前の版に戻すときは、Artifact Registry に残っている前のタグ（最新の3つ）を、`gcloud run services update dopagaki --image <前のイメージ>` で指定する（Job も同じ）。そのあと、`main` で直す
 
@@ -208,4 +208,4 @@ gcloud storage ls -r gs://<プロジェクトID>-data/output/
 - 見張り（Job）は、回答が揃っていなければ、待たずに終わる。同時に動かす Claude は1本だけ（`.tick.lock`）。途中で止まった作業は、2回まで自動で再起動し、それ以上は、画面の「再開」を待つ
 - Claude の使用量は、`output/pdf/<本>/usage.json` と Cloud Logging（`jsonPayload.event="claude_usage"`）に残る。画面の完了したカードにも出る
 - **構成を変えたら、構成図を直す**。`docs/architecture-gcp.html`（色は `design/tokens.json` の値だけ。実際のプロジェクト ID・メールアドレス・URL は書かない）を直し、`app/` で `uv run python architecture_pdf.py` を実行して `docs/architecture-gcp.pdf` を作り直し、一緒にコミットする（`publish.py` は、この PDF だけを公開側に送る例外にしてある）。アイコンは Google Cloud と GitHub の公式のもの（`docs/images/brand/`。そのまま置き、色や形を変えない。出典と条件は、そこの README）。Claude のロゴは、Anthropic の許可を得るまで使わない
-- **CI（`.github/workflows/deploy.yml`）の書き方**: `runs-on` と Node は、新しい LTS を版まで書く（`ubuntu-latest` は使わない。いまは `ubuntu-26.04`・Node 26）。action は、最新の版を確かめて決める。`main` に入ると、テスト → build → 入れ替え、の順に動く
+- **CI（`.github/workflows/deploy.yml`）の書き方**: `runs-on` と Node は、新しい LTS を版まで書く（`ubuntu-latest` は使わない。いまは `ubuntu-26.04`・Node 26）。action は、最新の版を確かめて決める。手動で始めると、テスト → build → 入れ替え、の順に動く

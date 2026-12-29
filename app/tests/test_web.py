@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import subprocess
 import threading
 from http.server import ThreadingHTTPServer
 from urllib.parse import quote
@@ -108,7 +109,7 @@ def test_summary_issues_stay_in_library_after_work_data_expired(tmp_path, monkey
     (folder / "digest.json").write_text('{"issue": 8, "repo": "o/r"}', "utf-8")
     monkeypatch.setattr(web, "issues_info", lambda: ({}, "https://github.com/o/r"))
     monkeypatch.setattr(web, "_digest_cache", None)
-    monkeypatch.setattr(web.digest, "list_issues", lambda repo: found)
+    monkeypatch.setattr(web.digest, "list_issues", lambda repo, known=(): found)
 
     def library():
         return web.status_payload(tmp_path / "output", tmp_path / "inbox")
@@ -126,7 +127,7 @@ def test_summary_issues_stay_in_library_after_work_data_expired(tmp_path, monkey
         f"{base}7",
     )
 
-    def broken(repo):
+    def broken(repo, known=()):
         raise OSError("gh")
 
     monkeypatch.setattr(web, "_digest_cache", None)
@@ -267,7 +268,7 @@ def test_page_scripts_have_valid_javascript(tmp_path):
         js = re.search(r"<script>((?:(?!<script>).)*)</script></body>", render(path), re.S).group(1)
         f = tmp_path / "page.js"
         f.write_text(js, encoding="utf-8")
-        r = subprocess.run([node, "--check", str(f)], capture_output=True, text=True, encoding="utf-8")
+        r = subprocess.run([node, "--check", str(f)], capture_output=True, text=True, encoding="utf-8", check=False)
         assert r.returncode == 0, f"{path}: {r.stderr}"
 
 
@@ -1078,7 +1079,7 @@ def test_issue_states_look_into_the_repos_recorded_in_digest_json(tmp_path, monk
     monkeypatch.setattr(web, "_digest_cache", None)
     url = "https://github.com/o/books/issues/8"
     monkeypatch.setattr(
-        web.digest, "list_issues", lambda repo: [{"url": url, "state": "OPEN"}] if repo == "o/books" else []
+        web.digest, "list_issues", lambda repo, known=(): [{"url": url, "state": "OPEN"}] if repo == "o/books" else []
     )
     assert web.issue_states() == ({url: "open"}, False)
 
@@ -1201,3 +1202,74 @@ def test_references_screen_is_newest_first_and_shows_the_year_and_month(tmp_path
         ("日付なし", ""),
         ("壊れた値", ""),
     ]
+
+
+def test_replacing_with_a_non_pdf_keeps_the_old_book(server, monkeypatch, tmp_path):
+    srv, started = server
+    folder = tmp_path / "output" / "pdf" / "本"
+    folder.mkdir(parents=True)
+    (folder / "本.pdf").write_bytes(b"%PDF-old")
+    monkeypatch.setattr(web, "REPLACED", tmp_path / "replaced")
+    monkeypatch.setattr(web.start, "open_issues", lambda: {})
+    body, ctype = multipart("本.pdf", b"not pdf")
+    headers = {"Content-Type": ctype, "Content-Length": str(len(body)), "X-Token": web.TOKEN, "X-Replace": "1"}
+    status, _ = request(srv, "POST", "/upload", body, headers)
+    assert status == 400 and started == []
+    assert (folder / "本.pdf").read_bytes() == b"%PDF-old"  # 断るときは、前の資料に手を付けない
+
+
+LINKED = [{"issue": 1, "url": "https://github.com/o/r/issues/1", "title": "a", "created": "2026-01-01"}]
+PARENTED = {"name": "親", "title": "親", "digest_url": "https://github.com/o/r/issues/1", "question_url": None}
+
+
+@pytest.mark.parametrize("kind", ["link", "parent"])
+def test_text_import_has_its_sidecar_before_the_request_appears(server, monkeypatch, tmp_path, kind):
+    """取り込みが動いていると、依頼が現れた瞬間に拾う。つなぎ先・続きの元は、その前に置いてある。"""
+    srv, _ = server
+    monkeypatch.setattr(web, "resolve_links", lambda names: LINKED if kind == "link" else [])
+    monkeypatch.setattr(web, "resolve_parent", lambda name, links=None: PARENTED if kind == "parent" else None)
+    seen = []
+    real = web.web_to_pdf.write_request
+
+    def spy(inbox, name, *args, **kwargs):
+        seen.append((inbox / f"{name}.{kind}.json").is_file())
+        return real(inbox, name, *args, **kwargs)
+
+    monkeypatch.setattr(web.web_to_pdf, "write_request", spy)
+    status, resp = post_json(srv, "/api/text", {"text": "本文です。" * 20, "from": "paste", "name": "メモ"})
+    assert status == 200 and resp["ok"]
+    assert seen == [True]
+
+
+def test_uploaded_pdf_has_its_sidecars_before_it_appears(server, monkeypatch, tmp_path):
+    srv, _ = server
+    monkeypatch.setattr(web, "resolve_links", lambda names: LINKED)
+    monkeypatch.setattr(web, "resolve_parent", lambda name, links=None: None)
+    upload_id = "0" * 32
+    web.save_chunk(upload_id, 0, b"%PDF-1.4 x")
+    seen = []
+    real = web.start.move_file
+
+    def spy(src, dst):
+        seen.append([dst.with_name(dst.stem + s).is_file() for s in (web.start.LINK, web.start.SUPPLEMENTS)])
+        real(src, dst)
+
+    monkeypatch.setattr(web.start, "move_file", spy)
+    sent = {"id": upload_id, "name": "本.pdf", "size": 10, "chunks": 1, "refs": ["https://example.com/a"]}
+    status, resp = post_json(srv, "/upload-finish", sent)
+    assert status == 200 and resp["ok"]
+    assert seen == [[True, True]]
+
+
+def test_issue_list_gives_up_when_gh_hangs(monkeypatch):
+    """gh が固まっても、状況の表示が止まらない。"""
+    asked = []
+
+    def hang(cmd, **kwargs):
+        asked.append(kwargs.get("timeout"))
+        raise subprocess.TimeoutExpired(cmd, 1)
+
+    monkeypatch.setattr(web, "_issue_cache", (float("-inf"), {}, ""))
+    monkeypatch.setattr(web.subprocess, "run", hang)
+    assert web.issues_info() == ({}, "")
+    assert asked and asked[0]

@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from apply_highlights import DEFINITION_MAX_CHARS, normalize
+from apply_highlights import CATEGORIES, DANGLING_START, DEFINITION_MAX_CHARS, normalize  # noqa: TID251  定義の置き場所は1つ
 
 GIST_MAX = 80
 PARAGRAPH_MAX = 200
@@ -22,6 +22,7 @@ EXTRA_MARK = "原文にない"  # この断り書きがある要約は、囲み�
 UNITS = {"千": 10**3, "万": 10**4, "億": 10**8, "兆": 10**12, "k": 10**3, "K": 10**3}
 UNITS |= {"thousand": 10**3, "million": 10**6, "billion": 10**9, "trillion": 10**12}
 NUMBER = re.compile(r"(\d+(?:\.\d+)?)\s*(千|万|億|兆|thousand|million|billion|trillion|[kK](?![A-Za-z]))?")
+FOLD_TAG = re.compile(r"</?(?:details|summary)>", re.IGNORECASE)  # 折り畳みの記法（core/markdown_lite.py）
 WORD = re.compile(r"[A-Za-z][A-Za-z0-9.+_-]{2,}")
 ONES = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen"
 ONES = (ONES + " seventeen eighteen nineteen twenty").split()  # noqa: SIM905
@@ -59,7 +60,9 @@ def check_text(text: str, source: str, where: str) -> list[dict]:
         for digits, value in numbers(re.sub(r"https?://\S+", " ", text))
         if value >= 10 and not any(abs(value - v) <= abs(value) * 0.005 for v in values)
     ]
-    words = WORD.findall(unicodedata.normalize("NFKC", re.sub(r"https?://\S+|\[![A-Z]+\]", " ", text)))
+    words = WORD.findall(
+        unicodedata.normalize("NFKC", re.sub(r"https?://\S+|\[![A-Z]+\]", " ", FOLD_TAG.sub(" ", text)))
+    )
     out += [finding("error", "word", w.rstrip("."), where) for w in words if w.rstrip(".").lower() not in lowered]
     return out
 
@@ -104,6 +107,9 @@ def check_highlights(rows: list[dict], source: str, where: str = "") -> list[dic
             out.append(finding("error", "quote", quote, where))
         if row.get("category") == "definition" and len(normalize(quote)) > DEFINITION_MAX_CHARS:
             out.append(finding("form", "definition_length", quote, where))
+        category = CATEGORIES.get(str(row.get("category")))
+        if category and category.group != "know" and DANGLING_START.match(quote.strip()):
+            out.append(finding("form", "dangling_start", quote, where))
     return out
 
 

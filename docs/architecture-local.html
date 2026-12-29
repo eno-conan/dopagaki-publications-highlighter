@@ -65,7 +65,7 @@ svg text.note{fill:var(--text-2)}
 <section class="page" aria-label="全体像">
 <svg class="map" viewBox="0 0 1123 794" role="img" aria-labelledby="architecture-local-title architecture-local-desc" xmlns="http://www.w3.org/2000/svg">
   <title id="architecture-local-title">どぱがきの仕組み（全体像）</title>
-  <desc id="architecture-local-desc">あなたは、本・雑誌の PDF、メモ、Web ページ、YouTube の動画から1つを渡し、プログラムの質問にチェックで答える。仕上がりは、色の付いた PDF、まとめ、両方から選ぶ。</desc>
+  <desc id="architecture-local-desc">あなたは、本・雑誌の PDF、Web ページ、YouTube の動画、テキストのどれかを渡し、プログラムの質問にチェックで答える。読む章・目的・仕上がりを選ぶと、色の付いた PDF か、参考文献つきのまとめ、または両方ができる。</desc>
   <defs>
     <marker id="a-auto" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#00754A"/></marker>
     <marker id="a-you" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#B87400"/></marker>
@@ -85,19 +85,19 @@ svg text.note{fill:var(--text-2)}
   <!-- ① 渡す -->
   <rect class="you-card" x="32" y="136" width="256" height="492" rx="20"/>
   <circle cx="66" cy="174" r="22" fill="#FFFFFF" stroke="#B87400" stroke-width="2"/><circle class="icon" cx="66" cy="168" r="6"/><path class="icon" d="M54 187 Q54 176 66 176 Q78 176 78 187"/><circle class="dot-you" cx="116" cy="174" r="15"/><text class="num" x="116" y="174">1</text><text class="name" x="140" y="181">渡す</text>
-  <text class="sub" x="48" y="234">どれか 1 つを選ぶ</text>
+  <text class="sub" x="48" y="234">どれか 1 種類を選ぶ</text>
   <rect x="48" y="256" width="224" height="78" rx="12" fill="#FFFFFF"/>
   <circle cx="68" cy="295" r="9" fill="#FFFFFF" stroke="#8A5300" stroke-width="2"/><circle cx="68" cy="295" r="4.5" fill="#8A5300"/><g transform="translate(103,295)"><path class="icon" d="M0 -8 Q-6 -13 -14 -11 V10 Q-6 8 0 13 Q6 8 14 10 V-11 Q6 -13 0 -8 V13"/></g>
-  <text class="step-t" x="128" y="291">本・雑誌の PDF</text><text class="tag" x="128" y="312">PC のファイル</text>
+  <text class="step-t" x="128" y="291">本・雑誌の PDF</text><text class="tag" x="128" y="312">解説の URL も添えられる</text>
   <rect x="48" y="346" width="224" height="78" rx="12" fill="#FFFFFF"/>
   <circle cx="68" cy="385" r="9" fill="#FFFFFF" stroke="#8A5300" stroke-width="2"/><g transform="translate(103,385)"><path class="icon" d="M-10 -13 H10 V13 H-10 Z M-5 -6 H5 M-5 0 H5 M-5 6 H1"/></g>
-  <text class="step-t" x="128" y="381">メモ・文章</text><text class="tag" x="128" y="402">PC のファイル</text>
+  <text class="step-t" x="128" y="381">テキスト</text><text class="tag" x="128" y="402">メモを貼る・ファイル</text>
   <rect x="48" y="436" width="224" height="78" rx="12" fill="#FFFFFF"/>
   <circle cx="68" cy="475" r="9" fill="#FFFFFF" stroke="#8A5300" stroke-width="2"/><g transform="translate(103,475)"><circle class="icon" r="13"/><path class="icon" d="M-13 0 H13 M0 -13 Q-13 0 0 13 Q13 0 0 -13"/></g>
-  <text class="step-t" x="128" y="471">Web ページ</text><text class="tag" x="128" y="492">ネットのアドレス</text>
+  <text class="step-t" x="128" y="471">Web ページ</text><text class="tag" x="128" y="492">3つまで。1つにまとめても</text>
   <rect x="48" y="526" width="224" height="78" rx="12" fill="#FFFFFF"/>
   <circle cx="68" cy="565" r="9" fill="#FFFFFF" stroke="#8A5300" stroke-width="2"/><g transform="translate(103,565)"><rect class="icon" x="-15" y="-11" width="30" height="22" rx="6"/><path d="M-4 -6 L7 0 L-4 6 Z" fill="#1E3932"/></g>
-  <text class="step-t" x="128" y="561">YouTube の動画</text><text class="tag" x="128" y="582">ネットのアドレス</text>
+  <text class="step-t" x="128" y="561">YouTube の動画</text><text class="tag" x="128" y="582">字幕を読む（2時間まで）</text>
 
   <!-- プログラム -->
   <rect class="prog" x="344" y="270" width="192" height="252" rx="18"/>
@@ -108,6 +108,7 @@ svg text.note{fill:var(--text-2)}
   <text class="step-s" x="440" y="400" text-anchor="middle">（どぱがき）</text>
   <circle class="dot-auto" cx="376" cy="440" r="13"/><text class="num" x="376" y="440">2</text><text class="sub" x="398" y="445">AI が下読みする</text>
   <circle class="dot-auto" cx="376" cy="482" r="13"/><text class="num" x="376" y="482">3</text><text class="sub" x="398" y="487">質問を出す</text>
+  <text class="tag" x="440" y="510" text-anchor="middle">画面と GitHub に届く</text>
 
   <!-- ④ 答える -->
   <rect class="you-card" x="592" y="136" width="264" height="492" rx="20"/>
@@ -121,16 +122,16 @@ svg text.note{fill:var(--text-2)}
   <rect x="622" y="322" width="16" height="16" rx="3" fill="#FFFFFF" stroke="#8A5300" stroke-width="2"/><path d="M626 330 L629 334 L635 326" fill="none" stroke="#8A5300" stroke-width="2.4"/><text class="sub" x="648" y="335">第3章</text>
 
   <rect x="608" y="364" width="232" height="96" rx="12" fill="#FFFFFF"/>
-  <text class="step-t" x="622" y="388">何を知りたい？</text>
-  <circle cx="630" cy="411" r="9" fill="#FFFFFF" stroke="#8A5300" stroke-width="2"/><circle cx="630" cy="411" r="4.5" fill="#8A5300"/><text class="sub" x="648" y="416">全体をつかむ</text>
-  <circle cx="630" cy="438" r="9" fill="#FFFFFF" stroke="#8A5300" stroke-width="2"/><text class="sub" x="648" y="443">すぐ使えること</text>
+  <text class="step-t" x="622" y="388">何のために読む？</text>
+  <circle cx="630" cy="411" r="9" fill="#FFFFFF" stroke="#8A5300" stroke-width="2"/><circle cx="630" cy="411" r="4.5" fill="#8A5300"/><text class="sub" x="648" y="416">概要をつかむ</text>
+  <circle cx="630" cy="438" r="9" fill="#FFFFFF" stroke="#8A5300" stroke-width="2"/><text class="sub" x="648" y="443">実務に使う　ほか2つ</text>
 
   <rect x="608" y="472" width="232" height="140" rx="12" fill="#FFFFFF"/>
   <text class="step-t" x="622" y="496">どの形で受け取る？</text>
   <circle cx="630" cy="519" r="9" fill="#FFFFFF" stroke="#8A5300" stroke-width="2"/><circle cx="630" cy="519" r="4.5" fill="#8A5300"/><text class="sub" x="648" y="524">色の付いた PDF</text>
   <circle cx="630" cy="546" r="9" fill="#FFFFFF" stroke="#8A5300" stroke-width="2"/><text class="sub" x="648" y="551">まとめ</text>
   <circle cx="630" cy="573" r="9" fill="#FFFFFF" stroke="#8A5300" stroke-width="2"/><text class="sub" x="648" y="578">両方</text>
-  <text class="tag" x="622" y="601">動画・メモは、まとめだけ</text>
+  <text class="tag" x="622" y="601">動画・テキストは、まとめだけ</text>
 
   <!-- できあがり -->
   <circle class="dot-auto" cx="940" cy="227" r="13"/><text class="num" x="940" y="227">6</text><text class="name" x="1014" y="234" text-anchor="middle">できあがり</text>
@@ -145,17 +146,19 @@ svg text.note{fill:var(--text-2)}
   <rect class="card" x="912" y="432" width="179" height="160" rx="14"/>
   <path class="icon" d="M980 450 H1022 V518 H980 Z M989 466 H1013 M989 482 H1013 M989 498 H1003"/>
   <text class="step-t" x="1001" y="548" text-anchor="middle">まとめ（要約）</text>
-  <text class="tag" x="1001" y="572" text-anchor="middle">ネット（GitHub）にできる</text>
+  <text class="tag" x="1001" y="572" text-anchor="middle">GitHub に・参考文献つき</text>
 
-  <text class="note" x="32" y="682">チェックの中身は例です。おすすめは最初から選ばれています。選び終えたら、確定すると続きが始まります。</text>
-  <text class="note" x="32" y="752">渡した中身の文章は AI（Claude）に、質問とまとめは GitHub に送られます。参考リンクの確認では、そのサイトも開きます。</text>
+  <text class="note" x="32" y="664">チェックの中身は例です。目的はほかに「体系的に学ぶ」「索引にする」。使う色（3色か2色）と、要約の長さも選べます。</text>
+  <text class="note" x="32" y="684">おすすめは最初から選ばれています。迷う所は Claude が聞き返します。確定すると、続きが始まります。</text>
+  <text class="al" x="32" y="720">できあがったら、「よむ」の画面で読みます。質問する・過去の資料とつなげる・続きを足す・まとめる、は 3 ページ目。</text>
+  <text class="note" x="32" y="756">渡した中身の文章は AI（Claude）に、質問とまとめは GitHub に送られます。参考リンクの確認では、そのサイトも開きます。</text>
 </svg>
 </section>
 
 <section class="page" aria-label="使うときの順番">
 <svg class="map" viewBox="0 0 1123 794" role="img" aria-labelledby="architecture-local-steps-title architecture-local-steps-desc" xmlns="http://www.w3.org/2000/svg">
   <title id="architecture-local-steps-title">どぱがきの仕組み（使うときの順番）</title>
-  <desc id="architecture-local-steps-desc">渡す、AI が下読みする、質問が届く、チェックで答える、続きが自動で始まる、できあがる、の6つを順に描く。</desc>
+  <desc id="architecture-local-steps-desc">渡す、AI が下読みする、質問が届く、チェックで答える、仕上げが自動で始まる、「よむ」で読む、の6つを順に描く。</desc>
   <!-- 見出し -->
   <text class="h1" x="32" y="52">どぱがきの仕組み　使うときの順番</text>
   <text class="lead" x="32" y="82">上から順に読んでください。あなたがすることは、①と④の 2 つだけです。</text>
@@ -173,9 +176,9 @@ svg text.note{fill:var(--text-2)}
   <text class="who" x="164" y="194" text-anchor="middle">あなた</text>
   <rect x="488" y="118" width="64" height="46" rx="6" fill="#D4E9E2" stroke="#1E3932" stroke-width="4"/><path d="M478 166 H562 V168 Q562 173 556 173 H484 Q478 173 478 168 Z" fill="#1E3932"/><g class="icon" transform="translate(520,141) scale(0.5)"><path d="M20.4 -5.1 L28.7 -4.0 L28.7 4.0 L20.4 5.1 L18.0 10.8 L23.2 17.5 L17.5 23.2 L10.8 18.0 L5.1 20.4 L4.0 28.7 L-4.0 28.7 L-5.1 20.4 L-10.8 18.0 L-17.5 23.2 L-23.2 17.5 L-18.0 10.8 L-20.4 5.1 L-28.7 4.0 L-28.7 -4.0 L-20.4 -5.1 L-18.0 -10.8 L-23.2 -17.5 L-17.5 -23.2 L-10.8 -18.0 L-5.1 -20.4 L-4.0 -28.7 L4.0 -28.7 L5.1 -20.4 L10.8 -18.0 L17.5 -23.2 L23.2 -17.5 L18.0 -10.8 Z" style="fill:#FFFFFF"/><circle r="9"/></g>
   <text class="who" x="520" y="194" text-anchor="middle">どぱがき</text>
-  <text class="name" x="608" y="130">ファイルかアドレスを渡す</text>
-  <text class="desc" x="608" y="154">PC の中の本・雑誌の PDF やメモを選ぶか、</text>
-  <text class="desc" x="608" y="174">Web・YouTube のアドレスを貼ります（中身は自動で取得）</text>
+  <text class="name" x="608" y="130">資料を渡す</text>
+  <text class="desc" x="608" y="154">「わたす」の画面で、本・雑誌の PDF やテキストを選ぶか、</text>
+  <text class="desc" x="608" y="174">Web ページ・YouTube のアドレスを貼ります（中身は自動で取得）</text>
   <!-- 2 -->
   <line class="rule" x1="32" y1="210" x2="1091" y2="210"/>
   <path class="auto" d="M216 268 H468" marker-end="url(#a-auto)"/>
@@ -186,7 +189,7 @@ svg text.note{fill:var(--text-2)}
   <circle cx="520" cy="252" r="32" fill="#FFFFFF" stroke="#00754A" stroke-width="2"/><path d="M520 230 Q524 248 542 252 Q524 256 520 274 Q516 256 498 252 Q516 248 520 230 Z" fill="#D4E9E2" stroke="#00754A" stroke-width="2.2" stroke-linejoin="round"/>
   <text class="who" x="520" y="300" text-anchor="middle">AI（Claude）</text>
   <text class="name" x="608" y="248">AI が下読みする</text>
-  <text class="desc" x="608" y="274">章などの区切り方を考えてもらいます</text>
+  <text class="desc" x="608" y="274">章などの分け方と、読み方のおすすめを考えます</text>
   <!-- 3 -->
   <line class="rule" x1="32" y1="316" x2="1091" y2="316"/>
   <path class="auto" d="M216 374 H468" marker-end="url(#a-auto)"/>
@@ -197,7 +200,7 @@ svg text.note{fill:var(--text-2)}
   <circle cx="520" cy="358" r="32" fill="#FFFFFF" stroke="#D8D8D8" stroke-width="2"/><image href="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iOTgiIGhlaWdodD0iOTYiIHZpZXdCb3g9IjAgMCA5OCA5NiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGcgY2xpcC1wYXRoPSJ1cmwoI2NsaXAwXzczMF8yNzEyNikiPgo8cGF0aCBkPSJNNDEuNDM5NSA2OS4zODQ4QzI4LjgwNjYgNjcuODUzNSAxOS45MDYyIDU4Ljc2MTcgMTkuOTA2MiA0Ni45OTAyQzE5LjkwNjIgNDIuMjA1MSAyMS42Mjg5IDM3LjAzNzEgMjQuNSAzMy41OTE4QzIzLjI1NTkgMzAuNDMzNiAyMy40NDczIDIzLjczNDQgMjQuODgyOCAyMC45NTlDMjguNzEwOSAyMC40ODA1IDMzLjg3ODkgMjIuNDkwMiAzNi45NDE0IDI1LjI2NTZDNDAuNTc4MSAyNC4xMTcyIDQ0LjQwNjIgMjMuNTQzIDQ5LjA5NTcgMjMuNTQzQzUzLjc4NTIgMjMuNTQzIDU3LjYxMzMgMjQuMTE3MiA2MS4wNTg2IDI1LjE2OTlDNjQuMDI1NCAyMi40OTAyIDY5LjI4OTEgMjAuNDgwNSA3My4xMTcyIDIwLjk1OUM3NC40NTcgMjMuNTQzIDc0LjY0ODQgMzAuMjQyMiA3My40MDQzIDMzLjQ5NjFDNzYuNDY2OCAzNy4xMzI4IDc4LjA5MzcgNDIuMDEzNyA3OC4wOTM3IDQ2Ljk5MDJDNzguMDkzNyA1OC43NjE3IDY5LjE5MzQgNjcuNjYyMSA1Ni4zNjkxIDY5LjI4OTFDNTkuNjIzIDcxLjM5NDUgNjEuODI0MiA3NS45ODgzIDYxLjgyNDIgODEuMjUyTDYxLjgyNDIgOTEuMjA1MUM2MS44MjQyIDk0LjA3NjIgNjQuMjE2OCA5NS43MDMxIDY3LjA4NzkgOTQuNTU0N0M4NC40MTAyIDg3Ljk1MTIgOTggNzAuNjI4OSA5OCA0OS4xOTE0Qzk4IDIyLjEwNzQgNzUuOTg4MyA2LjY5NTM5ZS0wNyA0OC45MDQzIDQuMzA5ZS0wN0MyMS44MjAzIDEuOTIyNjFlLTA3IC0xLjk0NzllLTA3IDIyLjEwNzQgLTQuMzM0M2UtMDcgNDkuMTkxNEMtNi4yMDYzMWUtMDcgNzAuNDM3NSAxMy40OTQxIDg4LjA0NjkgMzEuNjc3NyA5NC42NTA0QzM0LjI2MTcgOTUuNjA3NCAzNi43NSA5My44ODQ4IDM2Ljc1IDkxLjMwMDhMMzYuNzUgODMuNjQ0NUMzNS40MTAyIDg0LjIxODggMzMuNjg3NSA4NC42MDE2IDMyLjE1NjIgODQuNjAxNkMyNS44Mzk4IDg0LjYwMTYgMjIuMTA3NCA4MS4xNTYzIDE5LjQyNzcgNzQuNzQ0MUMxOC4zNzUgNzIuMTYwMiAxNy4yMjY2IDcwLjYyODkgMTUuMDI1NCA3MC4zNDE4QzEzLjg3NyA3MC4yNDYxIDEzLjQ5NDEgNjkuNzY3NiAxMy40OTQxIDY5LjE5MzRDMTMuNDk0MSA2OC4wNDQ5IDE1LjQwODIgNjcuMTgzNiAxNy4zMjIzIDY3LjE4MzZDMjAuMDk3NyA2Ny4xODM2IDIyLjQ5MDIgNjguOTA2MyAyNC45Nzg1IDcyLjQ0NzNDMjYuODkyNiA3NS4yMjI3IDI4LjkwMjMgNzYuNDY2OCAzMS4yOTQ5IDc2LjQ2NjhDMzMuNjg3NSA3Ni40NjY4IDM1LjIxODcgNzUuNjA1NSAzNy40MTk5IDczLjQwNDNDMzkuMDQ2OSA3MS43NzczIDQwLjI5MSA3MC4zNDE4IDQxLjQzOTUgNjkuMzg0OFoiIGZpbGw9ImJsYWNrIi8+CjwvZz4KPGRlZnM+CjxjbGlwUGF0aCBpZD0iY2xpcDBfNzMwXzI3MTI2Ij4KPHJlY3Qgd2lkdGg9Ijk4IiBoZWlnaHQ9Ijk2IiBmaWxsPSJ3aGl0ZSIvPgo8L2NsaXBQYXRoPgo8L2RlZnM+Cjwvc3ZnPgo=" x="501" y="339" width="38" height="37"/>
   <text class="who" x="520" y="406" text-anchor="middle">GitHub</text>
   <text class="name" x="608" y="354">質問が届く</text>
-  <text class="desc" x="608" y="380">「どこを読む？」「何を知りたい？」と聞かれます</text>
+  <text class="desc" x="608" y="380">「こたえる」の画面と GitHub に、同じ質問が届きます（通知でも）</text>
   <!-- 4 -->
   <line class="rule" x1="32" y1="422" x2="1091" y2="422"/>
   <path class="you" d="M216 480 H468" marker-end="url(#a-you)"/>
@@ -208,7 +211,8 @@ svg text.note{fill:var(--text-2)}
   <circle cx="520" cy="464" r="32" fill="#FFFFFF" stroke="#D8D8D8" stroke-width="2"/><image href="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iOTgiIGhlaWdodD0iOTYiIHZpZXdCb3g9IjAgMCA5OCA5NiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGcgY2xpcC1wYXRoPSJ1cmwoI2NsaXAwXzczMF8yNzEyNikiPgo8cGF0aCBkPSJNNDEuNDM5NSA2OS4zODQ4QzI4LjgwNjYgNjcuODUzNSAxOS45MDYyIDU4Ljc2MTcgMTkuOTA2MiA0Ni45OTAyQzE5LjkwNjIgNDIuMjA1MSAyMS42Mjg5IDM3LjAzNzEgMjQuNSAzMy41OTE4QzIzLjI1NTkgMzAuNDMzNiAyMy40NDczIDIzLjczNDQgMjQuODgyOCAyMC45NTlDMjguNzEwOSAyMC40ODA1IDMzLjg3ODkgMjIuNDkwMiAzNi45NDE0IDI1LjI2NTZDNDAuNTc4MSAyNC4xMTcyIDQ0LjQwNjIgMjMuNTQzIDQ5LjA5NTcgMjMuNTQzQzUzLjc4NTIgMjMuNTQzIDU3LjYxMzMgMjQuMTE3MiA2MS4wNTg2IDI1LjE2OTlDNjQuMDI1NCAyMi40OTAyIDY5LjI4OTEgMjAuNDgwNSA3My4xMTcyIDIwLjk1OUM3NC40NTcgMjMuNTQzIDc0LjY0ODQgMzAuMjQyMiA3My40MDQzIDMzLjQ5NjFDNzYuNDY2OCAzNy4xMzI4IDc4LjA5MzcgNDIuMDEzNyA3OC4wOTM3IDQ2Ljk5MDJDNzguMDkzNyA1OC43NjE3IDY5LjE5MzQgNjcuNjYyMSA1Ni4zNjkxIDY5LjI4OTFDNTkuNjIzIDcxLjM5NDUgNjEuODI0MiA3NS45ODgzIDYxLjgyNDIgODEuMjUyTDYxLjgyNDIgOTEuMjA1MUM2MS44MjQyIDk0LjA3NjIgNjQuMjE2OCA5NS43MDMxIDY3LjA4NzkgOTQuNTU0N0M4NC40MTAyIDg3Ljk1MTIgOTggNzAuNjI4OSA5OCA0OS4xOTE0Qzk4IDIyLjEwNzQgNzUuOTg4MyA2LjY5NTM5ZS0wNyA0OC45MDQzIDQuMzA5ZS0wN0MyMS44MjAzIDEuOTIyNjFlLTA3IC0xLjk0NzllLTA3IDIyLjEwNzQgLTQuMzM0M2UtMDcgNDkuMTkxNEMtNi4yMDYzMWUtMDcgNzAuNDM3NSAxMy40OTQxIDg4LjA0NjkgMzEuNjc3NyA5NC42NTA0QzM0LjI2MTcgOTUuNjA3NCAzNi43NSA5My44ODQ4IDM2Ljc1IDkxLjMwMDhMMzYuNzUgODMuNjQ0NUMzNS40MTAyIDg0LjIxODggMzMuNjg3NSA4NC42MDE2IDMyLjE1NjIgODQuNjAxNkMyNS44Mzk4IDg0LjYwMTYgMjIuMTA3NCA4MS4xNTYzIDE5LjQyNzcgNzQuNzQ0MUMxOC4zNzUgNzIuMTYwMiAxNy4yMjY2IDcwLjYyODkgMTUuMDI1NCA3MC4zNDE4QzEzLjg3NyA3MC4yNDYxIDEzLjQ5NDEgNjkuNzY3NiAxMy40OTQxIDY5LjE5MzRDMTMuNDk0MSA2OC4wNDQ5IDE1LjQwODIgNjcuMTgzNiAxNy4zMjIzIDY3LjE4MzZDMjAuMDk3NyA2Ny4xODM2IDIyLjQ5MDIgNjguOTA2MyAyNC45Nzg1IDcyLjQ0NzNDMjYuODkyNiA3NS4yMjI3IDI4LjkwMjMgNzYuNDY2OCAzMS4yOTQ5IDc2LjQ2NjhDMzMuNjg3NSA3Ni40NjY4IDM1LjIxODcgNzUuNjA1NSAzNy40MTk5IDczLjQwNDNDMzkuMDQ2OSA3MS43NzczIDQwLjI5MSA3MC4zNDE4IDQxLjQzOTUgNjkuMzg0OFoiIGZpbGw9ImJsYWNrIi8+CjwvZz4KPGRlZnM+CjxjbGlwUGF0aCBpZD0iY2xpcDBfNzMwXzI3MTI2Ij4KPHJlY3Qgd2lkdGg9Ijk4IiBoZWlnaHQ9Ijk2IiBmaWxsPSJ3aGl0ZSIvPgo8L2NsaXBQYXRoPgo8L2RlZnM+Cjwvc3ZnPgo=" x="501" y="445" width="38" height="37"/>
   <text class="who" x="520" y="512" text-anchor="middle">GitHub</text>
   <text class="name" x="608" y="460">チェックを付けて答える</text>
-  <text class="desc" x="608" y="486">ほしい仕上がりも、ここで選びます。スマホでもできます</text>
+  <text class="desc" x="608" y="486">読む章・目的・仕上がり・色を選びます。スマホでもできます</text>
+  <text class="desc" x="608" y="506">あいまいな所は、Claude が聞き返します</text>
   <!-- 5 -->
   <line class="rule" x1="32" y1="528" x2="1091" y2="528"/>
   <path class="auto" d="M216 586 H468" marker-end="url(#a-auto)"/>
@@ -218,8 +222,9 @@ svg text.note{fill:var(--text-2)}
   <text class="who" x="164" y="618" text-anchor="middle">GitHub</text>
   <rect x="488" y="542" width="64" height="46" rx="6" fill="#D4E9E2" stroke="#1E3932" stroke-width="4"/><path d="M478 590 H562 V592 Q562 597 556 597 H484 Q478 597 478 592 Z" fill="#1E3932"/><g class="icon" transform="translate(520,565) scale(0.5)"><path d="M20.4 -5.1 L28.7 -4.0 L28.7 4.0 L20.4 5.1 L18.0 10.8 L23.2 17.5 L17.5 23.2 L10.8 18.0 L5.1 20.4 L4.0 28.7 L-4.0 28.7 L-5.1 20.4 L-10.8 18.0 L-17.5 23.2 L-23.2 17.5 L-18.0 10.8 L-20.4 5.1 L-28.7 4.0 L-28.7 -4.0 L-20.4 -5.1 L-18.0 -10.8 L-23.2 -17.5 L-17.5 -23.2 L-10.8 -18.0 L-5.1 -20.4 L-4.0 -28.7 L4.0 -28.7 L5.1 -20.4 L10.8 -18.0 L17.5 -23.2 L23.2 -17.5 L18.0 -10.8 Z" style="fill:#FFFFFF"/><circle r="9"/></g>
   <text class="who" x="520" y="618" text-anchor="middle">どぱがき</text>
-  <text class="name" x="608" y="566">続きが自動で始まる</text>
-  <text class="desc" x="608" y="592">どぱがきが答えに気づいて、AI と一緒に仕上げます</text>
+  <text class="name" x="608" y="566">仕上げが自動で始まる</text>
+  <text class="desc" x="608" y="592">答えに気づいて、AI が重要箇所に印を付け、要約します</text>
+  <text class="desc" x="608" y="612">参考文献は、開けることを確かめたものだけ載せます</text>
   <!-- 6 -->
   <line class="rule" x1="32" y1="634" x2="1091" y2="634"/>
   <path class="auto" d="M216 692 H468" marker-end="url(#a-auto)"/>
@@ -230,11 +235,74 @@ svg text.note{fill:var(--text-2)}
   <text class="who" x="164" y="724" text-anchor="middle">どぱがき</text>
   <circle cx="520" cy="676" r="32" fill="#FCEFD9" stroke="#B87400" stroke-width="2"/><circle class="icon" cx="520" cy="667" r="9"/><path class="icon" d="M503 694 Q503 680 520 680 Q537 680 537 694"/>
   <text class="who" x="520" y="724" text-anchor="middle">あなた</text>
-  <text class="name" x="608" y="662">できあがり</text>
+  <text class="name" x="608" y="662">「よむ」で読む</text>
   <text class="desc" x="608" y="688">PDF は PC に、まとめは GitHub にできます（両方も可）</text>
-  <text class="desc" x="608" y="708">動画・メモを渡したときは、まとめだけです</text>
+  <text class="desc" x="608" y="708">動画・テキストはまとめだけ。読んだあとは 3 ページ目へ</text>
   <line class="rule" x1="32" y1="740" x2="1091" y2="740"/>
 
+</svg>
+</section>
+
+<section class="page" aria-label="読んだあとにできること">
+<svg class="map" viewBox="0 0 1123 794" role="img" aria-labelledby="architecture-local-more-title architecture-local-more-desc" xmlns="http://www.w3.org/2000/svg">
+  <title id="architecture-local-more-title">どぱがきの仕組み（読んだあとにできること）</title>
+  <desc id="architecture-local-more-desc">できあがった資料は「よむ」の画面で読む。読む（一覧・資料のページ・PDF・Issue を閉じる）、深める（質問・答えを部品で残す・過去の資料とつなげる・動画）、つづける（続きを足す・まとめる・メモ）。取り込みの途中の操作と、知らせも添える。</desc>
+  <text class="h1" x="32" y="52">どぱがきの仕組み　読んだあとにできること</text>
+  <text class="lead" x="32" y="82">できあがった資料は、「よむ」の画面にまとまります。茶色はあなたが押すこと、緑はそのあと自動で進むこと。</text>
+  <circle class="dot-you" cx="868" cy="46" r="8"/><text class="sub" x="884" y="51">あなたがする</text>
+  <circle class="dot-auto" cx="1000" cy="46" r="8"/><text class="sub" x="1016" y="51">自動で進む</text>
+
+  <rect class="card" x="32" y="112" width="339" height="444" rx="18"/>
+  <circle cx="70" cy="150" r="22" fill="#D4E9E2" stroke="#00754A" stroke-width="2"/><g transform="translate(70,150)"><path class="icon" d="M0 -8 Q-6 -13 -14 -11 V10 Q-6 8 0 13 Q6 8 14 10 V-11 Q6 -13 0 -8 V13"/></g>
+  <text class="name" x="104" y="148">よむ</text><text class="tag" x="104" y="168">資料を読む</text>
+  <circle class="dot-you" cx="60" cy="203" r="5"/><text class="al-you" x="74" y="208">一覧から選ぶ</text>
+  <text class="desc" x="74" y="232" style="fill:#00754A">ピン止め（5件まで）。言葉・種類・</text>
+  <text class="desc" x="74" y="252" style="fill:#00754A">開いているかで探せる</text>
+  <text class="desc" x="74" y="272" style="fill:#00754A">残したコメントの数も出る</text>
+  <circle class="dot-you" cx="60" cy="297" r="5"/><text class="al-you" x="74" y="302">資料のページを開く</text>
+  <text class="desc" x="74" y="326" style="fill:#00754A">章ごとの要約・参考文献・PDF が</text>
+  <text class="desc" x="74" y="346" style="fill:#00754A">1か所にまとまっている</text>
+  <circle class="dot-you" cx="60" cy="391" r="5"/><text class="al-you" x="74" y="396">PDF を持ち帰る</text>
+  <text class="desc" x="74" y="420" style="fill:#00754A">章ごとに開く。zip でまとめても</text>
+  <circle class="dot-you" cx="60" cy="465" r="5"/><text class="al-you" x="74" y="470">読み終えたら Issue を閉じる</text>
+  <text class="desc" x="74" y="494" style="fill:#00754A">閉じた資料も、あとで探せる</text>
+  <rect class="card" x="392" y="112" width="339" height="444" rx="18"/>
+  <circle cx="430" cy="150" r="22" fill="#D4E9E2" stroke="#00754A" stroke-width="2"/><g transform="translate(430,150)"><path class="icon" d="M-13 -10 H13 V6 H-2 L-9 13 V6 H-13 Z"/></g>
+  <text class="name" x="464" y="148">深める</text><text class="tag" x="464" y="168">理解を深める</text>
+  <circle class="dot-you" cx="420" cy="203" r="5"/><text class="al-you" x="434" y="208">質問する（URL・画像も添えて）</text>
+  <text class="desc" x="434" y="232" style="fill:#00754A">資料をもとに、Claude が答える</text>
+  <circle class="dot-you" cx="420" cy="277" r="5"/><text class="al-you" x="434" y="282">答えを残す</text>
+  <text class="desc" x="434" y="306" style="fill:#00754A">答えの下の結論・根拠・具体例を足すか、</text>
+  <text class="desc" x="434" y="326" style="fill:#00754A">Claude が下書き・まとめ直し。</text>
+  <text class="desc" x="434" y="346" style="fill:#00754A">直してから、要約の Issue にコメント</text>
+  <circle class="dot-you" cx="420" cy="371" r="5"/><text class="al-you" x="434" y="376">過去の資料とつなげる・言葉で探す</text>
+  <text class="desc" x="434" y="400" style="fill:#00754A">近い話題の Issue や会話を、</text>
+  <text class="desc" x="434" y="420" style="fill:#00754A">選んだ理由つきで出す</text>
+  <circle class="dot-you" cx="420" cy="465" r="5"/><text class="al-you" x="434" y="470">動画で広げる（PC で動かす版）</text>
+  <text class="desc" x="434" y="494" style="fill:#00754A">要約から短い解説動画を作る。</text>
+  <text class="desc" x="434" y="514" style="fill:#00754A">台本は直してから書き出す</text>
+  <rect class="card" x="752" y="112" width="339" height="444" rx="18"/>
+  <circle cx="790" cy="150" r="22" fill="#D4E9E2" stroke="#00754A" stroke-width="2"/><g transform="translate(790,150)"><path class="icon" d="M-4 4 L4 -4 M-2 -8 L2 -12 Q8 -16 12 -12 Q16 -8 12 -2 L8 2 M2 8 L-2 12 Q-8 16 -12 12 Q-16 8 -12 2 L-8 -2"/></g>
+  <text class="name" x="824" y="148">つづける</text><text class="tag" x="824" y="168">資料を育てる</text>
+  <circle class="dot-you" cx="780" cy="203" r="5"/><text class="al-you" x="794" y="208">続きを足す（サブIssue作成）</text>
+  <text class="desc" x="794" y="232" style="fill:#00754A">新しい資料が、元の資料の</text>
+  <text class="desc" x="794" y="252" style="fill:#00754A">「続き」としてつながる</text>
+  <circle class="dot-you" cx="780" cy="297" r="5"/><text class="al-you" x="794" y="302">2〜5件を選んでまとめる</text>
+  <text class="desc" x="794" y="326" style="fill:#00754A">1つの要約の Issue にする。</text>
+  <text class="desc" x="794" y="346" style="fill:#00754A">元の Issue は変えない</text>
+  <circle class="dot-you" cx="780" cy="391" r="5"/><text class="al-you" x="794" y="396">メモを残す（スマホの GitHub からも）</text>
+  <text class="desc" x="794" y="420" style="fill:#00754A">URL には、Claude が</text>
+  <text class="desc" x="794" y="440" style="fill:#00754A">読む価値の下見を返す</text>
+  <rect class="group" x="32" y="576" width="519" height="96" rx="16"/>
+  <text class="step-t" x="52" y="606">取り込みの途中</text>
+  <circle class="dot-you" cx="58" cy="631" r="5"/><text class="al-you" x="72" y="636">中断・再開・取りやめる、回答を直す</text>
+  <text class="desc" x="72" y="658" style="fill:#00754A">同時に2つまで進み、ほかは順番待ちになる</text>
+  <rect class="group" x="572" y="576" width="519" height="96" rx="16"/>
+  <text class="step-t" x="592" y="606">知らせと見た目（右上の歯車）</text>
+  <circle class="dot-you" cx="598" cy="631" r="5"/><text class="al-you" x="612" y="636">通知をオンにする・ダークモード</text>
+  <text class="desc" x="612" y="658" style="fill:#00754A">答える番・Claude の質問・完了を知らせる</text>
+  <text class="note" x="32" y="712">動画で広げる・YouTube の取り込み・画像を添えた質問は、自分の PC で動かす版だけ。過去の資料を探すときは、PC に残る Claude Code の会話も対象です。</text>
+  <text class="note" x="32" y="736">残した答え・まとめ・メモは、GitHub の Issue に残ります。ピン止めと開いた回数は、このアプリの中だけの目印です。</text>
 </svg>
 </section>
 

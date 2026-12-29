@@ -14,13 +14,30 @@ import re
 import subprocess
 
 CLAUDE_MARK = "<!-- claude -->"
+CHAT_NOTE_MARK = "どぱがきのチャットで Claude に聞き"  # チャットで残したコメントの末尾（FOOTER）にある言葉。数える目印
 CHECKBOX = re.compile(r"^- \[([ xX])\] (.*)$")
 CHILD = re.compile(r"^\s+- (.*)$")  # 合体した記事に含まれる章（チェックボックスの下の、インデントした箇条書き）
 MAX_COMMENT = 4000
+# サマリー Issue の題は「<名前>（summary）」（名前を先にして、ブラウザのタブで見分けられるようにする）
+DIGEST_SUFFIX = "（summary）"
+OLD_DIGEST_PREFIX = "サマリー: "  # 前の形。この題のままの Issue も、サマリー Issue として読む
 
 
 class Conflict(ValueError):
     """フォームを開いたあとに、Issue の本文が変わった"""
+
+
+def digest_title(name: str) -> str:
+    return f"{name}{DIGEST_SUFFIX}"
+
+
+def is_digest_title(title: str) -> bool:
+    return title.endswith(DIGEST_SUFFIX) or title.startswith(OLD_DIGEST_PREFIX)
+
+
+def digest_name(title: str) -> str:
+    """サマリー Issue の題から、名前だけを取り出す。"""
+    return title.removesuffix(DIGEST_SUFFIX).removeprefix(OLD_DIGEST_PREFIX)
 
 
 def who(body: str) -> str:
@@ -113,8 +130,9 @@ def toggle(body: str, changes: list[dict]) -> str:
         i = ch.get("line")
         if not isinstance(i, int) or not 0 <= i < len(lines):
             raise Conflict("回答フォームの行が見つかりません")
-        end = lines[i][len(lines[i].rstrip("\r\n")) :]
-        m = CHECKBOX.match(lines[i].rstrip("\r\n"))
+        core = lines[i].rstrip()  # form と同じ読み方（末尾の空白は、項目の文字に含めず、そのまま残す）
+        end = lines[i][len(core) :]
+        m = CHECKBOX.match(core)
         if not m or m.group(2) != ch.get("text"):
             raise Conflict("Issue の本文が変わっています")
         lines[i] = f"- [{'x' if ch.get('checked') else ' '}] {m.group(2)}{end}"

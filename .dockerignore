@@ -11,7 +11,9 @@ infra
 examples
 inbox
 output
-work-gai
+work-reading
+work-dev
+app-captures
 *.pdf
 .env
 **/*.tfstate*

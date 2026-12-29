@@ -21,7 +21,7 @@
   uv run python lock_probe.py run --project <PROJECT_ID> --region <REGION> --bucket <data_bucket>
   uv run python lock_probe.py local          # 試験そのものの確認（GCS は使わない）
 
-結果は `work-gai/lockprobe/<試験ID>.json` にも保存する。バケットに置いたものは、終わったら消す（`--keep` で残す）。
+結果は `work-dev/lockprobe/<試験ID>.json` にも保存する。バケットに置いたものは、終わったら消す（`--keep` で残す）。
 画面には出ない（output/ の下でも、PDF の無いフォルダは本・号として扱われない）。
 """
 
@@ -109,7 +109,7 @@ def try_ticklock(folder: Path) -> dict:
     r: dict = {"start": _now()}
     try:
         r["claimed"] = bool(run_state.TickLock(folder).acquire())
-    except Exception as e:  # 何が起きたかを残すのが目的
+    except Exception as e:  # noqa: BLE001  何が起きたかを残すのが目的
         r.update(claimed=False, error=repr(e))
     r["end"] = _now()
     return r
@@ -291,7 +291,7 @@ def report(analysis: dict, title: str) -> str:
 
 
 def save(run_id: str, data: dict) -> Path:
-    path = ROOT / "work-gai" / "lockprobe" / f"{run_id}.json"
+    path = ROOT / "work-dev" / "lockprobe" / f"{run_id}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     return path
@@ -377,7 +377,7 @@ def gcloud(*args: str, check: bool = True, capture: bool = True) -> subprocess.C
         raise SystemExit(f"gcloud が {GCLOUD_TIMEOUT} 秒で返ってきませんでした: gcloud {' '.join(args[:3])} …") from e
 
 
-def run_remote(args: argparse.Namespace) -> int:
+def run_remote(args: argparse.Namespace) -> int:  # noqa: C901
     run_id = time.strftime("%Y%m%d-%H%M%S")
     gs_base = f"gs://{args.bucket}/{PROBE_PREFIX}"
     gs_run = f"{gs_base}/{run_id}"

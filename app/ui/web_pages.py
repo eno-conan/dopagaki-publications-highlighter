@@ -271,8 +271,9 @@ details[open]>summary .chev{transform:rotate(90deg)}
 .bulk .msg:empty{display:none}
 .bttl{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:var(--s1)}
 .bttl .bname{align-self:stretch;margin:0;display:flex;align-items:flex-start;gap:var(--s1)}
+.bmeta{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s1) var(--s2)}  /* 出どころのバッジと回数は、同じ行に並べる（.bttl は縦並びなので、ひとまとめにする） */
 .bttl .moved{color:var(--text-2);font-size:12px}
-.bttl .fold:not(.bare)+.src,.bttl .fold:not(.bare)~.moved{margin-left:calc(var(--s4) + var(--s1) - 7px)}  /* 開閉の印のボタンの幅（左に7px 出したぶんを引く）を飛ばして、タイトルの文字の左端にそろえる */
+.bttl .fold:not(.bare)+.bmeta,.bttl .fold:not(.bare)~.bfam,.bttl .fold:not(.bare)~.moved{margin-left:calc(var(--s4) + var(--s1) - 7px)}  /* 開閉の印のボタンの幅（左に7px 出したぶんを引く）を飛ばして、タイトルの文字の左端にそろえる */
 .bttl .chev{margin:0}  /* 印はほかの開閉と同じ大きさ。左に出すのはボタンのほう（押せる幅 24px を保ったまま、印の線を、下の「要約」などの印と同じ位置にそろえる） */
 .ctoggle{display:flex;align-items:center;gap:var(--s2);min-width:var(--s4);min-height:var(--control);margin-left:-7px;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .ctoggle:not([aria-label]){flex:1;min-width:0}
@@ -289,12 +290,12 @@ details[open]>summary .chev{transform:rotate(90deg)}
   #list:has(>.book .fold)>.book:has(.ctoggle[aria-expanded=true]),#list:has(>.book .fold)>:not(.book){grid-column:1/-1}
 }
 /* ポインターを載せて色が付く範囲（チェック・タイトルの帯・Issue）は、上下の高さと、カードの端からの余白（--s1）をそろえる */
-.bhead:has(.pick) .pick,.bhead:has(.pick) .bttl:has(.tlink),.bhead:has(.pick) .cissue{align-self:stretch;margin-top:calc(var(--s1) - var(--s3));margin-bottom:calc(var(--s1) - var(--s3))}
+.bhead:has(.pick) .pick,.bhead:has(.pick) .bttl:has(.tlink),.bhead:has(.pick) .cissue,.bhead:has(.pick) .cpin{align-self:stretch;margin-top:calc(var(--s1) - var(--s3));margin-bottom:calc(var(--s1) - var(--s3))}
 .bhead .pick{margin-left:calc(var(--s1) - var(--s4));padding-left:calc(var(--s3) - var(--s1));width:calc(var(--s6) + var(--s1))}
 .bhead:has(.pick) .bttl:has(.tlink){padding-top:calc(var(--s3) - var(--s1));padding-bottom:calc(var(--s3) - var(--s1))}
 .bhead:has(.pick) .bttl:has(.tlink):last-child{margin-right:calc(var(--s1) - var(--s4))}
-.bhead:has(.pick) .cissue{margin-right:calc(var(--s1) - var(--s4))}
-@media (max-width:767px){.bhead:has(.pick) .cissue{margin-top:0;margin-bottom:0}}  /* 狭い幅では、Issue は下の段に折り返す */
+.bhead:has(.pick) .cissue,.bhead:has(.pick) .cpin:last-child{margin-right:calc(var(--s1) - var(--s4))}
+@media (max-width:767px){.bhead:has(.pick) .cissue{margin-top:0;margin-bottom:0}.bhead .pick~.bttl:has(~.cpin):has(~.cissue){flex-basis:calc(100% - 2 * var(--s6))}}  /* 狭い幅では、Issue は下の段に折り返す */
 .tlink::after{content:"";position:absolute;inset:0;border-radius:var(--r-base)}  /* 帯ぜんぶ（タイトル・出どころ・余白）を押せる場所にする */
 .bhead .bttl:has(.tlink:hover){background:var(--subtle)}
 .tlink:focus-visible{box-shadow:none}
@@ -303,6 +304,32 @@ details[open]>summary .chev{transform:rotate(90deg)}
 .bhead .bttl .ctoggle[aria-label]:hover{background:var(--subtle)}
 .bhead .cissue{padding:0 var(--s2);margin-right:calc(-1 * var(--s3));border-radius:var(--r-base)}  /* Issue の右の余白は、左のチェックの余白（カードの端から --s3）と同じ。押せる場所の余白 --s2 のぶん、右へ出す */
 .bhead .cissue:hover{background:var(--subtle)}
+/* ピン止め（#216）。一覧の上の帯（.pinbar）と、カードの右端のボタン（.cpin）。色は、--accent-bg の上の文字・アイコンと、--surface の上のアイコン */
+.cpin{flex:none;position:relative;display:inline-flex;align-items:center;justify-content:center;width:var(--s6);min-height:var(--s6);padding:0;border:0;border-radius:var(--r-base);background:none;color:var(--text-2);font:inherit;cursor:pointer}
+.cpin:hover{background:var(--subtle)}
+.cpin[aria-pressed=true]{color:var(--primary)}
+.cpin[aria-pressed=true] svg.i,.pinhead svg.i,.pinrow>svg.i{fill:currentColor}
+.cpin[aria-disabled=true]{cursor:not-allowed}
+.cpin .tip{display:none;bottom:calc(100% + var(--s1));left:auto;right:0;pointer-events:none}
+.cpin .tip::after{left:auto;right:var(--s3)}
+.cpin:hover .tip,.cpin:focus-visible .tip{display:block}
+.cpin.nohint .tip{display:none}
+.pinbar{background:var(--accent-bg);border-radius:var(--r-card);padding:var(--s2) var(--s3);margin-bottom:var(--s3)}
+.pinbar[hidden]{display:none}
+.pinhead{display:flex;align-items:center;gap:var(--s2);margin:0;font-size:14px;font-weight:700;color:var(--text)}
+.pinhead svg.i{color:var(--primary)}
+.pinhead .pinn{margin-left:auto;font-weight:400}
+.pinlist{list-style:none;margin:var(--s2) 0 0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s1) var(--s2)}
+@media (min-width:1024px){.pinlist{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.pinrow{display:flex;align-items:center;gap:var(--s2);min-height:var(--control);padding:0 var(--s1) 0 var(--s2);background:var(--surface);border-radius:var(--r-base)}  /* 行は白地（カードと同じ）。帯の緑の上で、1行ずつ区別する */
+.pinrow>svg.i{color:var(--primary);width:16px;height:16px}
+.pinrow .pinttl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--link);text-decoration:underline}
+.pinrow .pinttl.plain{text-decoration:none}  /* リンクの無いタイトルも、文字は同じ緑。下線だけ付けない（押せると思わせない） */
+.pinrow .iconbtn{width:var(--control);color:var(--text)}
+.pinrow .iconbtn:hover{background:var(--subtle)}
+.pinrow .iconbtn svg.i{width:16px;height:16px}
+.pinmsg{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin-bottom:var(--s3)}
+.pinmsg:empty{display:none}
 .ctoggle[aria-expanded=true] .chev{transform:rotate(90deg)}
 .bbody{margin-top:var(--s3)}
 .bbody[hidden]{display:none}
@@ -338,6 +365,12 @@ a.btn{text-decoration:none}
 .md h5,.md h6{margin:var(--s3) 0 var(--s2);font-size:14px}
 .md blockquote{margin:0 0 var(--s2);padding-left:var(--s3);border-left:4px solid var(--border);color:var(--text-2);max-width:42em}
 .md blockquote p:last-child{margin-bottom:0}
+.mfold{margin:0 0 var(--s2);max-width:42em;border:1px solid var(--border);border-radius:var(--r-base);padding:0 var(--s3)}
+.mfold>summary{cursor:pointer;font-weight:700;padding:var(--s2) 0;color:var(--link)}
+.mfold[open]>summary{border-bottom:1px solid var(--border-subtle);margin-bottom:var(--s2)}
+.mfold>:last-child{margin-bottom:var(--s2)}
+.mcode{overflow-x:auto;margin:0 0 var(--s2);padding:var(--s3);max-width:42em;border-radius:var(--r-base);background:var(--subtle);font-size:14px;line-height:1.5}  /* コードは折り返さず、枠の中で横にスクロール */
+.mcode code{padding:0;background:none}
 .mtable{overflow-x:auto;margin:0 0 var(--s2);max-width:100%}  /* 狭い幅では、表だけ横にスクロール */
 .mtable table{border-collapse:collapse;font-size:14px}
 .mtable th,.mtable td{border:1px solid var(--border);padding:var(--s1) var(--s2);text-align:left;vertical-align:top}
@@ -368,6 +401,10 @@ a.btn{text-decoration:none}
 .spin{display:inline-block;width:10px;height:10px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .9s linear infinite}
 .bar{height:2px;margin-top:var(--s3);overflow:hidden;background:var(--accent-bg)}
 .bar::after{content:"";display:block;height:100%;width:30%;background:var(--link);animation:slide 1.4s ease-in-out infinite}
+.bar.wait{background:repeating-linear-gradient(90deg,var(--text-2) 0 6px,transparent 6px 12px);animation:wait 2.4s ease-in-out infinite}  /* 順番待ち: 動いている帯（実線が走る）と違い、点線がゆっくり脈打つ（止まっているのではなく、待っている） */
+.bar.wait::after{content:none}
+@keyframes wait{0%,100%{opacity:.35}50%{opacity:.9}}
+.qwhy{margin:var(--s1) 0 0}
 .donegrid{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);margin-bottom:var(--s2)}  /* こたえるで完了を見届けるカード: 広い幅は2列（「よむ」と同じ並べ方） */
 .donegrid>.book{margin:0}
 @media (min-width:1024px){.donegrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -452,7 +489,14 @@ textarea{display:block;width:100%;min-height:5em;margin-top:var(--s1);font:inher
 .fchild{font-size:12px;color:var(--text-2);padding-left:calc(16px + var(--s2))}  /* チェックボックス（16px）と間隔のぶん下げ、選択肢の文字の左端にそろえる */
 .fchild::before{content:"・"}
 .miss[hidden]{display:none}
+.transbox{flex-basis:100%}  /* 確定ボタンのすぐ上の「全文の和訳も作る」 */
+.transbox[hidden]{display:none}
+.transbox .fswitch{width:fit-content;margin-top:0}
+.transbox .hint{margin:0}
 .src{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 var(--s2);border-radius:999px;font-size:12px;font-weight:700;color:var(--text-2);border:1px solid var(--border-subtle);background:var(--subtle)}  /* 出どころのバッジ。色は下の .src-* */
+.vis{flex:none;display:inline-flex;align-items:center;gap:var(--s1);height:20px;font-size:12px;color:var(--text-2)}  /* 詳細を開いた回数。出どころのバッジの右 */
+.vis svg.i,.fam svg.i{width:16px;height:16px}
+.fam{position:relative;z-index:1;flex:none;display:inline-flex;align-items:center;gap:var(--s1);height:20px;font-size:12px;color:var(--text-2)}  /* つながり（親・続き）。バッジと回数の間 */
 .src-pdf{color:var(--k-pdf);background:var(--k-pdf-bg);border-color:currentColor}
 .src-url{color:var(--k-url);background:var(--k-url-bg);border-color:currentColor}
 .src-video{color:var(--k-video);background:var(--k-video-bg);border-color:currentColor}
@@ -497,6 +541,8 @@ input[type=url],input[type=text],input[type=search]{display:block;width:100%;mar
 .warnbox h2{font-size:14px;color:var(--attn)}
 .warnbox p{white-space:pre-wrap;margin-top:var(--s2)}
 .staged{margin-top:var(--s3)}
+#parentbox,#linkbox{margin-bottom:var(--s4)}  /* 「続き」「つなぐ」の案内と、下の「取り込み方」の間は、まとまりの間隔（--s4）あける */
+#parentbox .hint,#linkbox .hint{margin-top:var(--s1)}
 .stagedlist{list-style:none;margin:var(--s1) 0 0;padding:0}
 .stagedlist li{display:flex;gap:var(--s3);padding:var(--s1) 0;border-top:1px solid var(--border-subtle)}
 .nextstep{margin-top:var(--s3)}  /* いま必要な次の一歩だけを、1行で。無いときは出さない */
@@ -635,6 +681,12 @@ const md=t=>String(t).split('`').map((p,i)=>i%2?'<code>'+esc(p)+'</code>':esc(p)
 const key=s=>'k'+[...String(s)].map(c=>c.codePointAt(0).toString(36)).join('-');  // 名前から、HTML の id に使える文字列
 const ICON_TOCLOSE='<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></svg>';
 const ICON_TOOPEN='<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"/><path d="M19 2.5v4h-4"/><path d="M12 12v.01"/></svg>';
+const ICON_SUB='<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>';  // 丸に＋（サブIssueを足す）
+const ICON_LINK='<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>';  // 鎖（つながりの印）
+const ICON_NOTE='<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>';  // 吹き出し（チャットで残したコメントの印）
+const ICON_EYE='<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';  // 目（見た回数の印）
+const ICON_PIN='<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5h6l-.8 5.5 3 3.2V14H6.8v-1.8L9.8 9zM12 14v6.5"/></svg>';  // ピン（線だけ。付いているときは、CSS で塗る）
+const MAXPIN=5;
 const ICON_X='<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 // 右下に出して、10秒で消える知らせ。マウスやキーボードが載っている間は消さない。「×」でも閉じられる。title は1行、items は箇条書き、notes は補足（行ごと）。link は {url,text,label}（新しいタブで開く）。戻り値は、知らせを閉じる関数
 function toast(title,items,notes,link){
@@ -656,7 +708,7 @@ async function setIssueState(names,state,box,after,back){
   if(STATEBUSY) return null;
   if(closeIssueToast){closeIssueToast(); closeIssueToast=null;}
   const refocus=()=>{const a=document.activeElement, el=back(); if(el&&(!a||a===document.body||!a.getClientRects().length)) el.focus();};
-  say(box,'info',state==='closed'?'Issue を閉じています…':'Issue を再オープンしています…');
+  say(box,'info',state==='closed'?'Issueを閉じています…':'Issueを再オープンしています…');
   let j;
   STATEBUSY=true; syncPick();
   const done=()=>{STATEBUSY=false; syncPick();};
@@ -669,7 +721,7 @@ async function setIssueState(names,state,box,after,back){
   try{await after(j.done);}finally{done();}
   const n=j.done.length, bad=j.failed.length;
   say(box,bad?'err':'',bad?`${bad}件は変えられませんでした。少し待って、もう一度押してください。`:'');
-  if(n) closeIssueToast=toast(`${n}件の Issue を${ISSUE_VERB[state]}`);
+  if(n) closeIssueToast=toast(`${n}件のIssueを${ISSUE_VERB[state]}`);
   refocus();
   return j;
 }
@@ -740,6 +792,11 @@ function failure(b){  // 取り込めなかったもの: 何が起きたか（�
   const urls=f&&f.urls&&f.urls.length?`<p class="freason">${f.urls.length>1?'URL（まとめた '+f.urls.length+' 本）: ':'URL: '}${f.urls.map(esc).join('、')}</p>`:'';  // どの URL か（複数送ったときの見分け）
   return f?`<div class="msg err"><div><p>${esc(f.what)}</p>${urls}<p class="freason">${esc(f.reason)}</p><p class="freason">${esc(f.when)}</p></div></div>`:'';
 }
+let PINS=[], PINBUSY=false;  // ピン止めした資料の名前（付けた順）。サーバーが正（保存は output/pins.json）
+function pinButton(b,id,n){  // カードの右端。aria-pressed で状態を伝える。5件のときは、付いていないカードだけ押せなくする（aria-disabled。フォーカスは外さない）
+  const pinned=PINS.includes(b.name), full=!pinned&&PINS.length>=MAXPIN, label=(pinned?'Unpin: ':'Pin: ')+(b.title||b.name);
+  return `<button type="button" class="cpin" data-fk="pin:${n}" data-name="${n}" aria-pressed="${pinned}" aria-label="${esc(label)}"${full?` aria-disabled="true" aria-describedby="${id}-pt"`:''} onclick="togglePin(this.dataset.name)">${ICON_PIN}<span class="tip" id="${id}-pt"${full?'':' aria-hidden="true"'}>${full?'ピンは5件まで':esc(label)}</span></button>`;
+}
 function card(b,level){
   const H=level==='h3'?'h3':'h2';  // map(card) の2つ目の引数（番号）は、h2 のまま
   const stalled=!!b.stalled;  // 取り込みの処理が止まっている（回る印と進みのバーは、動いているときだけ出す）
@@ -749,13 +806,21 @@ function card(b,level){
   const cancel=b.cancelable?`<div class="cancel"><div class="row"><button class="btn danger" data-fk="cancel:${n}" data-name="${n}" data-note="${esc(b.cancel_note||'')}" data-label="${esc(b.cancel_label||CANCEL_LABEL)}" data-api="${esc(b.cancel_api||'/api/cancel')}" onclick="cancelBook(this)">${esc(b.cancel_label||CANCEL_LABEL)}</button></div>${b.cancel_note?`<p class="hint chint">${cancelNote(b)}</p>`:''}</div>`:'';
   const btn=(cls,fk,on,label)=>`<button class="btn ${cls}" data-fk="${fk}:${n}" data-name="${n}" onclick="${on}(this)">${label}</button>`;
   const btns=[stalled?btn('primary','resumeimp','resumeImport','取り込みを再開')
-    :b.stoppable?`<button class="btn quiet" data-fk="stop:${n}" data-name="${n}" data-label="${esc(b.stop_label||'作成中断')}" onclick="stopWork(this)">${esc(b.stop_label||'作成中断')}</button>`
+    :b.stoppable?`<button class="btn quiet" data-fk="stop:${n}" data-name="${n}" data-label="${esc(b.stop_label||'作業を中断')}" onclick="stopWork(this)">${esc(b.stop_label||'作業を中断')}</button>`
     :(b.label==='中断'?btn('primary','resume','resumeWork','再開'):'')];
   if(b.reopenable&&b.label==='中断') btns.push(btn('quiet','reopen','reopenAnswers','回答を選び直す'));  // 回答（章・読み方）を選ぶ段階へ戻る。動いている間は「中断」だけ（どちらも作業が止まるため）
   const ctl=btns.some(Boolean)?`<div class="row">${btns.join('')}</div>`:'';
   const s=SMSG[b.name];
   // 状況は、説明文（detail）と、動いているときの進みのバーで伝える（工程の図も、右上の名前のタグも出さない）。data-label は、画面に出ない目印（テスト用）
-  const fin=b.label==='完了', src=b.source?`<span class="src src-${SRCKIND[b.source]||'other'}">${esc(b.source)}</span>`:'', title=esc(b.title||b.name);
+  const fin=b.label==='完了', title=esc(b.title||b.name);
+  // 続きの資料: 親があれば「『親の題』の続き」（親の詳細へ）、続きがあれば「続き N件」（詳細の「つながり」へ）。親子は GitHub が正
+  // 一覧では文字を出さず、出どころのバッジと回数の間に、つながりの印（鎖のアイコン）だけを置く。題は title と読み上げの名前に持たせる
+  const par=b.parent?(()=>{const t=`『${b.parent.title}』の続き`, ext=!b.parent.name, h=ext?b.parent.url:`/chat?name=${encodeURIComponent(b.parent.name)}`;
+    return `<a class="fam" href="${esc(h)}"${ext?' target="_blank" rel="noopener noreferrer"':''} title="${esc(t)}${ext?'（新しいタブ）':''}" aria-label="${esc(t)}${ext?'（新しいタブ）':''}">${ICON_LINK}</a>`;})():'';
+  const kids=b.children?(b.chat?`<a class="fam" href="/chat?name=${esc(encodeURIComponent(b.name))}#cfamily" title="続き ${b.children}件" aria-label="続き ${b.children}件">${ICON_LINK}<span aria-hidden="true">${b.children}</span></a>`:`<span class="fam" title="続き ${b.children}件" role="img" aria-label="続き ${b.children}件">${ICON_LINK}<span aria-hidden="true">${b.children}</span></span>`):'';
+  const fam=fin?par+kids:'';
+  // 出どころのバッジの右に、詳細のページを開いた回数（目のアイコン＋数字。0回も出す）
+  const meta=(b.source?`<span class="src src-${SRCKIND[b.source]||'other'}">${esc(b.source)}</span>`:'')+fam+(fin&&b.visits!=null?`<span class="vis" title="アクセス：${b.visits}回">${ICON_EYE}<span aria-hidden="true">${b.visits}</span><span class="sr-only">アクセス：${b.visits}回</span></span>`:'')+(fin&&b.notes!=null?`<span class="vis" title="残したコメント：${b.notes}件">${ICON_NOTE}<span aria-hidden="true">${b.notes}</span><span class="sr-only">残したコメント：${b.notes}件</span></span>`:''), src=meta?`<span class="bmeta">${meta}</span>`:'';
   // 完了（よむ）は、タイトルと出どころだけを出し、ほかは「＞」で開く。開閉は、描き直しても保つ。
   // 要約か重要箇所があるもの（b.chat）は、タイトルが、詳細を確認するページ（要約と「質問して確かめる」）へのリンク（開閉は「＞」だけ）。無いものは、タイトルを押しても開く
   // 詳細のページがある資料は、一覧では開かない（要約・参考文献・PDF・利用費は、そのページで見る）。無い資料だけ、ここで開く
@@ -770,16 +835,16 @@ function card(b,level){
   // 閉じる・再オープンの対象を選ぶ欄（状態が分かるサマリー Issue だけ）
   const pick=b.issue_state?`<label class="pick"><input type="checkbox" class="pickbox" data-fk="pick:${n}" data-name="${n}"><span class="sr-only">${title} を選ぶ</span></label>`:'<span class="pick none" aria-hidden="true"></span>';  // 選べないカードも、同じ幅を空けて、タイトルをそろえる
   const moved=fin&&STAY.has(b.name)&&!inState(b)?`<span class="moved">${b.issue_state==='closed'?'クローズしました':'再オープンしました'}</span>`:'';  // いまの条件と違う状態の資料には、印を付ける
-  const head=fin?`<div class="bhead">${pick}<div class="bttl"><h2 class="bname fold${body?'':' bare'}">${name}</h2>${src}${moved}</div>${issueLink}</div>${body?`
+  const head=fin?`<div class="bhead">${pick}<div class="bttl"><h2 class="bname fold${body?'':' bare'}">${name}</h2>${src}${moved}</div>${pinButton(b,id,n)}${issueLink}</div>${body?`
     <div class="bbody" id="${bk}"${open?'':' hidden'}>`:''}`
     :`<div class="bhead"><div class="bttl"><${H} class="bname" id="${id}">${title}</${H}>${src}</div></div>`;  // 出どころは、タイトルのすぐ下（工程より、タイトル寄り）
   const slim=WORKING.includes(b.label), quiet=IN_WORK.includes(b.label)&&b.stoppable;  // 回答を送ったあとは、URL は出さない
-  const msg=`<p class="msg ${s?s.kind:''}" role="status">${s?esc(s.text):''}</p>`, bar=live?'<div class="bar" aria-hidden="true"></div>':'';
+  const waiting=b.label==='順番待ち';  // 動いている帯（実線）とは別の、待機中の帯（点線）を出す
+  const msg=`<p class="msg ${s?s.kind:''}" role="status">${s?esc(s.text):''}</p>`, bar=live?'<div class="bar" aria-hidden="true"></div>':(waiting&&!stalled?'<div class="bar wait" aria-hidden="true"></div>':'');
   const notice=b.notice?`<div class="mblock notice">${ICON_ALERT}<p>${esc(b.notice)}</p></div>`:'';
   // 動いている・順番待ちのカードは、人がすることが無いので、タイトルと操作だけの1段にする（出どころ・Issue・回答の欄は出さない）。進みのバーは、下の縁
-  const waiting=b.label==='順番待ち';
   if(!stalled&&(waiting||quiet)) return `<article class="book run" aria-labelledby="${id}" data-label="${esc(b.label)}">
-    <div class="bhead"><div class="bttl"><${H} class="bname" id="${id}">${title}</${H}>${waiting?'<p class="hint qtag">順番待ち</p>':''}</div>${ctl}</div>${bar}${notice}${msg}</article>`;
+    <div class="bhead"><div class="bttl"><${H} class="bname" id="${id}">${title}</${H}>${waiting?`<p class="hint qtag">順番待ち</p>${b.detail?`<p class="hint qwhy">${esc(b.detail)}</p>`:''}`:''}</div>${ctl}</div>${bar}${notice}${msg}</article>`;
   return `<article class="book" aria-labelledby="${id}" data-label="${esc(stalled?'取り込みが止まっています':b.label)}">
     ${head}
     ${b.detail?`<p class="detail">${esc(b.detail)}</p>`:''}${failure(b)}${slim?'':urlList(b)}${bar}${notice}
@@ -794,10 +859,10 @@ function urlList(b){  // 対象の URL。複数あるときも、リンクの文
   if(!b.urls||!b.urls.length||b.label==='完了') return '';
   return `<ul class="ulist srcurls" aria-label="対象の URL">${b.urls.map(u=>`<li><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u)}<span class="sr-only">（新しいタブ）</span></a></li>`).join('')}</ul>`;
 }
-// 「こたえる」で見ていた資料が完了したときは、その場で「完了」を見せる（カードが突然消えないように）。開き直すと出ない。次の行き先は「よむ」
+// 「こたえる」で見ていた資料が完了したときは、その場で「完了」を見せる（カードが突然消えないように）。開き直すと出ない。次の行き先は、その資料の詳細のページ（無い資料は、「よむ」の一覧の、そのカード）
 function doneCard(b){
-  const id=key(b.name);
-  return `<article class="book" aria-labelledby="${id}" data-label="完了"><div class="donerow"><span class="donemark">${ICON_CHECK}完了</span><h2 class="bname" id="${id}" title="${esc(b.title||b.name)}">${esc(b.title||b.name)}</h2><a class="btn" href="/library" aria-describedby="${id}">よむ${ICON_ARROW}</a></div></article>`;  // 次の画面への入口は副ボタン（わたすの「こたえる」と同じ。主ボタンは、答える・送るほうに残す）
+  const id=key(b.name), go=b.chat?'/chat?name='+encodeURIComponent(b.name):bookURL(b.name,'完了');
+  return `<article class="book" aria-labelledby="${id}" data-label="完了"><div class="donerow"><span class="donemark">${ICON_CHECK}完了</span><h2 class="bname" id="${id}" title="${esc(b.title||b.name)}">${esc(b.title||b.name)}</h2><a class="btn" href="${esc(go)}" aria-describedby="${id}">よむ${ICON_ARROW}</a></div></article>`;  // 次の画面への入口は副ボタン（わたすの「こたえる」と同じ。主ボタンは、答える・送るほうに残す）
 }
 function cancelNote(b){  // 「Issue#NN」だけ、リンクにする
   const t=esc(b.cancel_note), tag='Issue #'+b.issue;
@@ -806,8 +871,8 @@ function cancelNote(b){  // 「Issue#NN」だけ、リンクにする
 const CANCEL_LABEL='取りやめる';
 const SMSG={};  // 資料ごとの「中断」「再開」の結果
 async function stopWork(btn){  // 1回目は確認に変えるだけ。もう一度押すと中断する（続きから再開できる操作なので、赤にしない）
-  if(!btn.dataset.armed){btn.dataset.armed='1';btn.classList.add('armed');btn.textContent=btn.dataset.label==='順番待ちをやめる'?'もう一度押すと順番待ちをやめます':'もう一度押すと作成を中断します';
-    setTimeout(()=>{if(btn.isConnected){delete btn.dataset.armed;btn.classList.remove('armed');btn.textContent=btn.dataset.label||'作成中断';}},CONFIRM_MS);return;}
+  if(!btn.dataset.armed){btn.dataset.armed='1';btn.classList.add('armed');btn.textContent=btn.dataset.label==='順番待ちをやめる'?'もう一度押すと順番待ちをやめます':'もう一度押すと作業を中断します';
+    setTimeout(()=>{if(btn.isConnected){delete btn.dataset.armed;btn.classList.remove('armed');btn.textContent=btn.dataset.label||'作業を中断';}},CONFIRM_MS);return;}
   btn.disabled=true; btn.textContent='止めています…';
   await control('/api/stop',btn.dataset.name);
 }
@@ -861,6 +926,7 @@ function panel(name){
     <textarea class="note" id="${k}-note" rows="3" maxlength="4000" aria-describedby="${k}-nh"></textarea>
     <p class="hint" id="${k}-nh">例: 「AとBとDは同じPDFにまとめてほしい」「Aの特集のファイル名は、『AWSのロギング』にして」。確定すると、コメントとして残り、重要箇所を選ぶときの参考になります。</p>
     <div class="actions"><p class="hint remain" id="${k}-rm" role="status"></p>
+      <div class="transbox" hidden><label class="fchk fswitch"><input class="trans" type="checkbox" role="switch" autocomplete="off" aria-describedby="${k}-th"><span>全文の和訳も作る</span></label><p class="hint" id="${k}-th">英語の原文をすべて日本語に訳し、「よむ」で要約と切り替えて読めるようにします。作業の時間と、Claude の使用量が増えます。要らなければ、オフにしてください。</p></div>
       <button class="btn primary go" aria-describedby="${k}-rm">回答を確定して作業を始める</button>
       <p class="hint ghint"></p></div>
     <p class="msg pmsg" role="status"></p></details>`;
@@ -923,6 +989,13 @@ async function loadPanel(el){
       const m=mine[kk(cb)]; if(!m) return;
       if(!!cb.dataset.orig===m.orig) cb.checked=m.checked; else lost++;
     });
+    const tr=el.querySelector('.trans'), t=j.translate;  // 書きかけの切り替えは、描き直しても残す。Issue 側で変わっていたら、Issue 側に合わせる
+    if(!t){tr.checked=false; delete tr.dataset.line;}
+    else{
+      const known=tr.dataset.line!==undefined, orig=t.checked?'1':'', touched=known&&tr.checked!==!!tr.dataset.orig;
+      if(!touched) tr.checked=t.checked; else if(tr.dataset.orig!==orig){tr.checked=t.checked; lost++;}
+      tr.dataset.line=t.line; tr.dataset.text=t.text; tr.dataset.orig=orig;
+    }
     const talk=talkHTML(j.thread);
     el.querySelectorAll('.thread').forEach(t=>{if(t.dataset.html!==talk){t.dataset.html=talk; t.innerHTML=talk; delete t.dataset.y;}});  // 変わったときだけ描き直す
     el.querySelector('.past').dataset.has=j.thread.length?'1':'';
@@ -1044,6 +1117,8 @@ function arrange(el){  // 状態に合わせて、説明・質問の欄・ボタ
   el.querySelector('.past').hidden=asking||!el.querySelector('.past').dataset.has;
   el.querySelectorAll('.go,.reply,.mic').forEach(b=>b.disabled=busy||sent);
   el.querySelectorAll('.form input').forEach(cb=>cb.disabled=busy||sent);
+  const tr=el.querySelector('.trans'); tr.disabled=busy||waiting;
+  tr.closest('.transbox').hidden=tr.dataset.line===undefined||isChanging(el);  // 選べない資料と、作業が始まらない「分け方を変えたい」の間は、出さない
   el.querySelectorAll('.go').forEach(b=>b.classList.toggle('primary',!asking));
   const changing=isChanging(el);  // 「分け方を変えたい」を選ぶと、作業は始まらず、分け方の確認になる。ボタンの名前も、そのとおりにする
   el.querySelectorAll('.go').forEach(b=>b.textContent=waiting?'確定しました（作業の開始待ち）':changing?'分け方の変更を伝える':'回答を確定して作業を始める');  // 送った直後も、順番待ちになってからも、同じ名前
@@ -1069,13 +1144,13 @@ async function postNote(el,ta){  // 書きかけの補足や返事を、Issue �
 }
 async function saveForm(el){
   if(isChanging(el)&&!el.querySelector('.note').value.trim()){pmsg(el,'err','希望する分け方を書いてから、もう一度押してください。'); el.querySelector('.note').focus(); return;}
+  const title=el.querySelector('.ttl').value;  // 足りないものは、何かを送る前に確かめる
+  if(!title.trim()){pmsg(el,'err','タイトルが空です。入れてください（変えたくないときは、もとの題のままにします）。'); el.querySelector('.ttl').focus(); return;}
   const btns=el.querySelectorAll('.go'); btns.forEach(b=>b.disabled=true);
   try{
     if(!await postNote(el,el.querySelector('.note'))) return;
     pmsg(el,'info','回答を確かめています…');
-    const changes=[...el.querySelectorAll('.form input')].filter(cb=>cb.checked!==!!cb.dataset.orig).map(cb=>({line:+cb.dataset.line,text:cb.dataset.text,checked:cb.checked}));
-    const title=el.querySelector('.ttl').value;
-    if(!title.trim()){pmsg(el,'err','タイトルが空です。入れてください（変えたくないときは、もとの題のままにします）。'); el.querySelector('.ttl').focus(); return;}
+    const changes=[...el.querySelectorAll('.form input,.trans[data-line]')].filter(cb=>cb.checked!==!!cb.dataset.orig).map(cb=>({line:+cb.dataset.line,text:cb.dataset.text,checked:cb.checked}));
     const j=await post('/api/answers',{name:el.dataset.name,version:el.dataset.version,changes,start:true,title});
     await loadPanel(el); showResult(el,j,'作業を始めました');
     if(j.ok){  // 状態が変わるまで押せなくする。変わらないまま5分たったら、押せるように戻す（見張りが拾えなかったとき）
@@ -1137,13 +1212,14 @@ async function flushNotes(){
     $('#sr-status').textContent=list.map(n=>n.name+': '+n.label).join('。');
   }catch(e){console.warn('通知',e);}
 }
-// 通知から資料を開く: 「完了」は「よむ」、ほかは「こたえる」の、その資料のカードへ移る。行き先は ?book=資料名（Windows の通知も同じ。web.book_url）
+// 通知から資料を開く: 「完了」は「よむ」、ほかは「こたえる」へ ?book=資料名 で移る（Windows の通知も同じ。web.book_url）。
+// 「よむ」に着いたら、詳細のページがある資料は、そのページへ進む（renderList）。無い資料と「こたえる」は、その資料のカードへ移る
 const bookPath=label=>label==='完了'?'/library':'/progress';
 const bookURL=(name,label)=>bookPath(label)+'?book='+encodeURIComponent(name);
 let WANT=new URLSearchParams(location.search).get('book'), TOUCHED=false;  // WANT: これから見せる資料。TOUCHED: 入力欄に手を付けた
 ['input','change'].forEach(t=>document.addEventListener(t,e=>{const x=e.target; if(x.matches&&x.matches('input,textarea,select')&&!x.closest('#search,#setpanel')) TOUCHED=true;},true));
 function openBook(name,label){
-  if(location.pathname===bookPath(label)){WANT=name; refresh(); return;}  // 同じページは、読み込み直さない（入力は残る）
+  if(label!=='完了'&&location.pathname===bookPath(label)){WANT=name; refresh(); return;}  // 同じページは、読み込み直さない（入力は残る）。「完了」は詳細へ移るので、下で、入力中かを確かめる
   if(!TOUCHED){location.href=bookURL(name,label); return;}
   toast(name+': '+label,[],['入力中の内容が消えないように、画面は切り替えていません。'],{url:bookURL(name,label),text:'この資料を開く',label:'この資料を開く（新しいタブ）'});
 }
@@ -1197,7 +1273,8 @@ function countFailed(){  // 一度も読み込めていない: 回り続けさ�
   const el=$('#nav-ask'); if(el) el.hidden=true;
 }
 async function status(){
-  const j=await getJSON('/api/status',{headers:notifyHeader()});
+  // 前回の一覧が手元に無いとき（初めての起動・クラウド）は、サマリー Issue の一覧を GitHub から取るので、十数秒かかる。20秒で打ち切らない
+  const j=await getJSON('/api/status',{headers:notifyHeader(),timeout:60000});
   if(!j.ok&&!j.books) throw Object.assign(new Error(j.error||'状況を読み込めませんでした'),{fatal:!!j.fatal});
   if(j.boot){ if(BOOT&&BOOT!==j.boot) location.reload(); BOOT=j.boot; }  // 開発用: サーバーが立ち上がり直したら、読み込み直す
   notifyChanges(j.books);
@@ -1219,9 +1296,9 @@ let AUTO=true, RUN=null, LASTOK=null, FAILS=0, RETRY=null;
 // 画面の一覧を最新にする。どこから呼んでも、重ねて走らせず、失敗は画面に出して、タイマーでやり直す（投げない）
 const refresh=()=>RUN?RUN():Promise.resolve();
 function autoLoad(load,auto=true){  // auto=false: 開いたときの状況だけを出し、最新にするのは「今すぐ更新」だけ（こたえる。回答の入力中に画面が書き換わらない）。失敗したときだけ、自動でやり直す
-  AUTO=auto; let busy=false;
+  AUTO=auto; let busy=false, again=false;  // again: 読み込みの途中で呼ばれた（送った直後など）。古い状況のまま残さない
   RUN=async()=>{
-    if(busy) return; busy=true; clearTimeout(RETRY);
+    if(busy){again=true; return;} busy=true; clearTimeout(RETRY);
     try{
       const j=await load(); FAILS=0; LASTOK=new Date(); SIG=j&&j.books?sig(j.books):null; LASTJ=j;
       flushNotes();  // 画面を描き終えてから、通知を出す（待たない。通知は、回答の欄が読み込めたあとに出る）
@@ -1232,7 +1309,7 @@ function autoLoad(load,auto=true){  // auto=false: 開いたときの状況だ�
       console.warn('一覧の読み込み',e);
       const wait=e.fatal?0:Math.min(30000,5000*2**FAILS); FAILS++;  // 5秒 → 10秒 → … 上限30秒。直らない失敗（ログインの期限切れ）は、やり直さない
       countFailed(); stamp(false,e,wait); if(wait) RETRY=setTimeout(RUN,wait);
-    }finally{busy=false;}
+    }finally{busy=false; if(again){again=false; RUN();}}
   };
   RUN();
   setTimeout(countLoading,500);  // すぐ届くときは、印を出さない（ページを移るたびに、ちらつかないように）
@@ -1264,12 +1341,12 @@ function autoLoad(load,auto=true){  // auto=false: 開いたときの状況だ�
 }
 const SELF=['取り込み中','分け方の案を作成中','分け方を確認中','順番待ち','作業中','参考文献を確認中','仕上げ中'];  // 人の操作を待たずに、状態が変わっていくもの
 let LIVE=false, WATCH=0, SIG=null, SSE=false, LASTJ=null, LASTCHK=0;  // SSE: サーバーからの即時の通知につながっている
-const sig=books=>books.map(b=>b.name+':'+b.label).join('|');  // 資料の名前と状況の並び。変わったら、一覧を作り直す
+const sig=books=>books.map(b=>[b.name,b.label,b.title,b.issue_state,b.notes].join(':')).join('|');  // 資料の名前・状況と、GitHub から裏で取る項目。変わったら、一覧を作り直す
 const WATCH_MS=30*60000;  // 送ったあとの30分は、一覧に出ない合間（案ができて質問を作るまで）があっても、1分ごとに更新し続ける（「こたえる」の件数が古いままにならないように）
 const hms=d=>[d.getHours(),d.getMinutes(),d.getSeconds()].map(x=>String(x).padStart(2,'0')).join(':');
 function stamp(ok,err,wait){  // 一覧が更新されるたびに、時刻を書き換え、点を点滅させる（止まっていないことが分かる）。失敗したら、理由と、表示がいつのものかを出す
   const next=err&&err.fatal?'':wait?'自動でやり直します。':'';
-  const text=ok?'':(LASTOK?'更新できませんでした（':'読み込めませんでした（')+why(err)+'）。'+(LASTOK?'表示は '+hms(LASTOK)+' のものです。':'')+next;
+  const text=ok?'':(LASTOK?'一覧を更新できませんでした（':'一覧を読み込めませんでした（')+why(err)+'）。'+(LASTOK?'表示は '+hms(LASTOK)+' のものです。':'')+next;
   const box=$('#list');
   if(!ok&&box&&box.dataset.html===undefined)  // 一度も読み込めていない: 「読み込み中…」を残さず、その場に理由を出す
     box.innerHTML='<p class="empty" role="status">'+esc('一覧を読み込めませんでした（'+why(err)+'）。'+(next||'画面を開き直してください。'))+'</p>';
@@ -1282,7 +1359,10 @@ function stamp(ok,err,wait){  // 一覧が更新されるたびに、時刻を�
 const SEEN=new Set();
 // 「よむ」のページ送り。一覧は手元にあるので、ページを変えても取り直さない。いまのページは、更新しても保つ
 const PER_PAGE=10;
-let PAGE=1, LIBROWS=[], ALLROWS=[];  // LIBROWS: 検索の条件に合うもの（ページ送りの対象）。ALLROWS: 完了した資料の全部
+// いまのページは、詳細画面から戻ったときに同じページを開けるよう、タブの中（sessionStorage）に、条件（URL）ごとに覚える
+const PAGEKEY='lib-page:'+location.pathname+location.search;
+const savedPage=()=>{try{return parseInt(sessionStorage.getItem(PAGEKEY),10)||1;}catch(e){return 1;}};
+let PAGE=savedPage(), LIBROWS=[], ALLROWS=[];  // LIBROWS: 検索の条件に合うもの（ページ送りの対象）。ALLROWS: 完了した資料の全部
 // 「よむ」の検索: タイトル・要約の部分一致（q）と、種別（kind）と、Issue の状態（issue=closed）。条件は URL に持つ（開き直し・戻る・URL の指定で、同じ表示になる）
 // 状態の 'open' は「閉じていないもの」。Issue の無い資料・状態が分からない資料も含める（最初の表示から消えないように）
 const QUERY=new URLSearchParams(location.search);
@@ -1343,8 +1423,8 @@ function syncPick(){
   const c=$('#bclose'), r=$('#breopen');
   $('#bacts').classList.toggle('none',!PICKED.size);
   if(!PICKED.size) showMergeHelp(false);
-  c.innerHTML=ICON_TOCLOSE+(open?`Issue を閉じる（${open}件）`:'Issue を閉じる'); c.hidden=!open&&!!shut;  // 閉じたものだけを選んでいるときは、「再オープン」だけ
-  r.innerHTML=ICON_TOOPEN+`Issue を再オープン（${shut}件）`; r.hidden=!shut;
+  c.innerHTML=ICON_TOCLOSE+(open?`Close（${open}件）`:'Close'); c.hidden=!open&&!!shut;  // 閉じたものだけを選んでいるときは、「Reopen」だけ
+  r.innerHTML=ICON_TOOPEN+`Reopen（${shut}件）`; r.hidden=!shut;
   $('#bmerge').setAttribute('aria-disabled',STATEBUSY||!(PICKED.size>=2&&PICKED.size<=5));
   [c,r,$('#updnow')].forEach(b=>b.setAttribute('aria-disabled',STATEBUSY));  // disabled にしない（押したボタンから、フォーカスが消えないように）
 }
@@ -1392,6 +1472,7 @@ function pageRows(){  // いまのページの分を返し、ボタンの使え�
     nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-disabled',(b.dataset.go==='first'||b.dataset.go==='prev'?PAGE===1:PAGE===last)?'true':'false'));
     const t=`${PAGE} / ${last}`, n=$('#pnum'); if(n.textContent!==t) n.textContent=t;
   }
+  if(ALLROWS.length) try{sessionStorage.setItem('lib-page:'+location.pathname+location.search,String(PAGE));}catch(e){}  // 保存できなくても、ページ送り自体は使える
   return LIBROWS.slice((PAGE-1)*PER_PAGE,PAGE*PER_PAGE);
 }
 function goPage(go){
@@ -1414,6 +1495,49 @@ function phases(rows){  // 「こたえる」の並び: 完了（見出しの外
   const done=rows.filter(b=>b.label==='完了');
   return (done.length?`<div class="donegrid">${done.map(doneCard).join('')}</div>`:'')+sec('ph-work','作業中',rest.filter(b=>WORKING.includes(b.label)))+sec('ph-ask','回答受付中',rest.filter(b=>!WORKING.includes(b.label)));
 }
+// 「よむ」のピン止め（#216）。付け外しは、押した直後に見た目を変え、失敗したら戻して理由を出す。ピン欄は、検索・ページ送りとは別（ALLROWS から出す）
+function pinRows(){return PINS.map(n=>ALLROWS.find(b=>b.name===n)).filter(Boolean);}  // 消えた資料（名前が変わった・削除した）は出さない
+function pinRow(b){
+  const t=esc(b.title||b.name), n=esc(b.name), src=b.source?`<span class="src src-${SRCKIND[b.source]||'other'}">${esc(b.source)}</span>`:'';
+  const link=b.chat?`<a class="pinttl" title="${t}" href="/chat?name=${esc(encodeURIComponent(b.name))}">${t}</a>`
+    :b.digest_url?`<a class="pinttl" title="${t}" href="${esc(b.digest_url)}" target="_blank" rel="noopener noreferrer">${t}<span class="sr-only">（新しいタブ）</span></a>`  // 詳細のページが無い資料は、サマリー Issue を新しいタブで
+    :`<span class="pinttl plain" title="${t}">${t}</span>`;
+  return `<li class="pinrow">${ICON_PIN}${link}${src}<button type="button" class="iconbtn" data-fk="unpin:${n}" data-name="${n}" aria-label="Unpin: ${t}" onclick="togglePin(this.dataset.name)">${ICON_X}</button></li>`;
+}
+function drawPins(){
+  const bar=$('#pinbar'); if(!bar) return;
+  const rows=pinRows(); bar.hidden=!rows.length;  // 0件のときは、欄ごと出さない
+  const t=`${rows.length} / ${MAXPIN}`; if($('#pinn').textContent!==t) $('#pinn').textContent=t;
+  paint($('#pinlist'),rows.map(pinRow).join(''));
+}
+function drawPinned(){drawPins(); paint($('#list'),pageRows().map(card).join('')||noHit()); syncPick();}
+function pinSay(kind,text,undo){  // 結果の知らせ（ピンを外したときは「元に戻す」付き。押し間違いに気づけるように）
+  const m=$('#pinmsg'); if(!m) return;
+  m.className='pinmsg'+(text?' msg '+kind:'');
+  m.innerHTML=esc(text)+(undo?` <button type="button" class="btn small quiet" id="pinundo" data-name="${esc(undo)}">元に戻す</button>`:'');
+  const u=$('#pinundo'); if(u) u.onclick=()=>togglePin(u.dataset.name);
+}
+async function togglePin(name){
+  if(PINBUSY) return;
+  const to=!PINS.includes(name), b=ALLROWS.find(x=>x.name===name), t=b?(b.title||b.name):name;
+  if(to&&PINS.length>=MAXPIN){pinSay('err','ピンは'+MAXPIN+'件までです。ほかのピンを外してから付けてください'); return;}  // 自動では入れ替えない
+  const before=PINS, f=document.activeElement, idx=f&&f.dataset&&f.dataset.fk==='unpin:'+name?pinRows().findIndex(x=>x.name===name):-1;
+  PINS=to?[...PINS,name]:PINS.filter(n=>n!==name); PINBUSY=true; pinSay('','');
+  drawPinned();
+  if(idx>=0){const bs=[...$('#pinlist').querySelectorAll('.iconbtn')]; (bs[idx]||bs[bs.length-1]||$('#q')).focus();}  // 押した「×」は消えるので、次の行へ
+  let again=false;
+  try{
+    const j=await post('/api/pin',{name,pinned:to},15000);
+    if(!j.ok){again=j.httpStatus===409; throw new Error(j.error||'ピンを保存できませんでした');}
+    PINS=j.pins; pinSay(to?'ok':'info',(to?'ピン止めしました: ':'ピンを外しました: ')+t,to?'':name);
+  }catch(e){
+    PINS=before; pinSay('err',(to?'ピン止めできませんでした（':'ピンを外せませんでした（')+why(e)+'）。元の状態に戻しました');
+  }finally{PINBUSY=false; drawPinned();}
+  if(again) refresh();  // 別のタブ・端末で付けたぶんを、読み直す
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape') document.querySelectorAll('.cpin').forEach(b=>b.classList.add('nohint'));});  // 吹き出しは、Esc で閉じられる
+document.addEventListener('mouseover',e=>{const b=e.target.closest&&e.target.closest('.cpin'); if(b) b.classList.remove('nohint');});
+document.addEventListener('focusin',e=>{const b=e.target.closest&&e.target.closest('.cpin'); if(b) b.classList.remove('nohint');});
 async function renderList(group,empty){  // empty: 空のときの文言（HTML）。状況 j を受け取って、理由と次にやることを返す
   const j=await status();
   if(group==='progress') j.books.forEach(b=>{if(GROUPS.progress.includes(b.label)) SEEN.add(b.name);});  // この画面で見ていた資料
@@ -1438,6 +1562,8 @@ async function renderList(group,empty){  // empty: 空のときの文言（HTML�
   }
   let shown=rows;
   if(group==='library'){
+    if(want&&rows.some(b=>b.name===want&&b.chat)){location.replace('/chat?name='+encodeURIComponent(want)); return j;}  // 通知の資料に詳細のページがあれば、一覧でなく、そのページ
+    if(!PINBUSY) PINS=j.pins||[];  // 付け外しの途中は、見た目を上書きしない
     ALLROWS=rows; findRows();
     if(want&&rows.some(b=>b.name===want)){  // 絞り込みで隠れていれば条件を消し、その資料のあるページを開いて、中身を出す
       if(!LIBROWS.some(b=>b.name===want)){
@@ -1453,7 +1579,7 @@ async function renderList(group,empty){  // empty: 空のときの文言（HTML�
     shown=pageRows();
   }
   paint($('#list'),(group==='progress'?phases(shown):shown.map(card).join(''))||(group==='library'&&rows.length?noHit():blankState(group,empty(j))));
-  if(group==='library') syncPick();
+  if(group==='library'){syncPick(); drawPins();}
   if(want) reveal(want);
   return j;
 }
@@ -1475,10 +1601,11 @@ autoLoad(load,false);
         "わたす",
         """
 <div class="phead"><h1>わたす</h1><p>PDF、Web ページの URL、YouTube の動画の URL、テキストを送ると、章の分け方の案と質問の用意まで、自動で進みます。</p></div>
-<p id="boot" class="empty loading" role="status"><span class="spin" aria-hidden="true"></span> 読み込み中…</p>
-<div id="uploadbox" class="cardbox" hidden>
+<div id="uploadbox" class="cardbox">
 <p id="busyhint" class="hint lockmsg" role="status" hidden>送信中です。終わる（または中止する）まで、ほかのものは送れません。</p>
-<section id="linkbox" class="staged" hidden aria-labelledby="link-t"><div class="notehead"><p id="link-t" class="flabel" role="status"></p><button id="unlink" class="btn small" type="button">つなぐのをやめる</button></div>
+<section id="parentbox" class="staged" hidden aria-labelledby="parent-t"><div class="notehead"><p id="parent-t" class="flabel" role="status"></p><button id="unparent" class="btn small danger" type="button">続きにしない</button></div>
+<p class="hint">できあがるよみものは、元のよみものの「続き」として、つながります。元の要約には、何も混ざりません。</p></section>
+<section id="linkbox" class="staged" hidden aria-labelledby="link-t"><div class="notehead"><p id="link-t" class="flabel" role="status"></p><button id="unlink" class="btn small danger" type="button">つなぐのをやめる</button></div>
 <ul id="linklist" class="stagedlist"></ul>
 <p class="hint">できあがるサマリー Issue に、元の Issue へのリンクと作成日を書きます（元の Issue は変わりません）。作成日が離れているものは、新旧の食い違いを、古い順に書きます。</p>
 <p class="hint">新しい情報（PDF・URL・動画・テキスト）を足すときは、下から、いつもどおり送ります。足さないときは、次のボタンで、元の Issue の中身だけをまとめます。</p>
@@ -1579,6 +1706,7 @@ autoLoad(load,false);
 <p id="replacedlg-d"></p>
 <div class="row"><button class="btn quiet" id="rep-no" type="button">キャンセル</button><button class="btn danger" id="rep-yes" type="button">再実行</button></div>
 </dialog>
+<p id="boot" class="empty loading" role="status"><span class="spin" aria-hidden="true"></span> 取り込み中のものを確かめています…</p>
 <div id="importsec" hidden>
 <div class="shead"><h2 class="section-title">いま取り込み中のもの</h2><p id="upd" class="hint upd"><span class="pulse" aria-hidden="true"></span><span id="updt">読み込み中…</span>UPDNOW</p></div>
 <div id="list"><p class="empty loading" role="status"><span class="spin" aria-hidden="true"></span> 読み込み中…</p></div>
@@ -1611,14 +1739,28 @@ async function resolveTaken(items,msg){
   return true;
 }
 async function postUrl(body,path='/api/url'){  // /api/url（テキストは /api/text）に送る。同じ名前があれば、警告を出して、「再実行」のときだけ、取り込み直す指定を付けて送り直す
-  const send=extra=>getJSON(path,{method:'POST',headers:{'Content-Type':'application/json','X-Token':TOKEN},body:JSON.stringify({...body,...(LINKS.length?{links:LINKS}:{}),...extra}),signal:ABORT.signal,timeout:60000});
+  const send=extra=>getJSON(path,{method:'POST',headers:{'Content-Type':'application/json','X-Token':TOKEN},body:JSON.stringify({...body,...(LINKS.length?{links:LINKS}:{}),...(PARENT?{parent:PARENT}:{}),...extra}),signal:ABORT.signal,timeout:60000});
   const j=await send({});
   if(j.ok||!j.exists) return j;
   if(!await askReplace('取り込み済みです: '+j.name,j.warning)) return {ok:false,error:'「'+j.name+'」は、取り込み直さず、やめました'};
   return await send({replace:true});
 }
 // 「よむ」の「選んだものをまとめる」から来たとき（/new?link=<資料の名前>&link=…）: 送るものを、それらのサマリー Issue につなぐ。やめるまで、送るものすべてに付く（上の帯で、つないでいることを見せ続ける）
-let LINKS=new URLSearchParams(location.search).getAll('link');
+let PARENT=new URLSearchParams(location.search).get('parent')||'';  // 「SubIssue」のボタンから来たとき（/new?parent=<資料の名前>）。「まとめる」とは同時に使えないので、続きを優先する
+let LINKS=PARENT?[]:new URLSearchParams(location.search).getAll('link');
+async function showParent(){  // 続きにする先を、上の帯で見せ続ける（送るものすべてに付く。やめられる）
+  const box=$('#parentbox'); box.hidden=!PARENT;
+  if(!PARENT) return;
+  $('#parent-t').textContent='続きにする先を確かめています…';
+  try{
+    const j=await getJSON('/api/chat?name='+encodeURIComponent(PARENT)); if(!j.ok||!j.digest_url) throw new Error(j.error||'サマリー Issue がありません');
+    $('#parent-t').textContent='『'+j.title+'』の続きとしてわたします。';
+  }catch(e){  // 見つからないものを、親にしたまま送らせない（送る前にサーバーも確かめる）
+    PARENT=''; box.hidden=true; history.replaceState(null,'','/new');
+    say($('#msg'),'err','続きにする先のよみものを読み込めませんでした（'+why(e)+'）。「よむ」から、もう一度開いてください。');
+  }
+}
+$('#unparent').onclick=()=>{PARENT=''; history.replaceState(null,'','/new'); $('#parentbox').hidden=true; $('#msg').textContent=''; $('#drop').focus();};
 function showLink(){
   $('#linkbox').hidden=!LINKS.length;
   $('#link-t').textContent=LINKS.length?LINKS.length+'件のサマリー Issue につなぎます（まとめます）。':'';
@@ -1638,7 +1780,7 @@ $('#mergeonly').onclick=async()=>{
   }catch(err){say(msg,err.name==='AbortError'?'info':'err',err.name==='AbortError'?'中止しました。':'送れませんでした（'+why(err)+'）。つなぎ先は残してあります。');}
   finally{setSending(false); refresh();}
 };
-showLink();
+showLink(); showParent();
 // 大きな PDF（書籍）は、前から 16MB ずつ切って送る（Cloud Run は 1 リクエスト 32 MiB まで）。サーバーがつなぎ直す
 const CHUNK=16*1024*1024;
 async function sendChunks(f,replace,msg,head,refs){  // head: 複数を送るときの「（2/3件目）」
@@ -1659,7 +1801,7 @@ async function sendChunks(f,replace,msg,head,refs){  // head: 複数を送ると
   }
   say(msg,'info',head+f.name+' をつなぎ合わせています…');
   try{
-    return await getJSON('/upload-finish',{method:'POST',headers:{'X-Token':TOKEN,'Content-Type':'application/json'},body:JSON.stringify({id,name:f.name,size:f.size,chunks:n,replace,refs:refs||[],links:LINKS}),signal,timeout:120000});
+    return await getJSON('/upload-finish',{method:'POST',headers:{'X-Token':TOKEN,'Content-Type':'application/json'},body:JSON.stringify({id,name:f.name,size:f.size,chunks:n,replace,refs:refs||[],links:LINKS,parent:PARENT}),signal,timeout:120000});
   }catch(e){return e.name==='AbortError'?{ok:false,aborted:true,error:'中止しました'}:{ok:false,error:why(e)+'。もう一度送ってください'};}
 }
 let sending=false, ABORT=null, SEND_FOCUS=null;
@@ -1675,11 +1817,10 @@ function setSending(on,abortable){  // 送っている間は、アップロー�
 // 送っている間は、取り込み方を隠す。取り込み中のものが無いあいだは、その欄を隠す。
 // 送信後の手順は全部は出さず、いま必要な次の一歩だけを1行で出す（答えを待っているときは、上の案内が次の一歩なので出さない）
 let ACTIVE=false, LISTED=false, MINE=false, RUNNING=false;  // RUNNING: 取り込みが実際に動いているもの（止まっているものは含めない）
-let READY=false;  // 最初の状況が分かるまでは、送る欄も次の入口も出さない（先に出して、あとから隠す・足す、をしない）。読み込めなかったときは、送る欄だけ出す
+let READY=false;  // 最初の状況が分かったか。待つのは、取り込み中の欄と次の一歩だけ。送る欄は、状況に依存させない（起動直後は十数秒かかり、その間も送れる）
 function layout(){
   $('#boot').hidden=READY;
   $('#intake').hidden=sending;
-  $('#uploadbox').hidden=!READY;
   $('#importsec').hidden=!LISTED;
   const next=!READY||sending||(MINE&&!ACTIVE)||(ACTIVE&&!RUNNING)?'':ACTIVE?'Claude が章の分け方の案と質問を用意しています（数分かかります）。ここで待たなくても大丈夫です。用意ができると、「こたえる」に質問が出ます。続けて、次のものも送れます。'
     :'送ると、Claude が章の分け方の案と質問を用意します（数分かかります）。用意ができたら、「こたえる」で答えます。';
@@ -2044,7 +2185,7 @@ async function sendStaged(msg){
 const load=async()=>{
   let j;
   try{j=await renderList('new',()=>'');}
-  catch(e){if(!READY){READY=true; layout();} throw e;}  // 状況を読み込めなくても、「読み込み中…」で止めず、送る欄は使えるようにする（理由は、一覧の欄に出る）
+  catch(e){if(!READY){READY=true; layout();} throw e;}  // 状況を読み込めなくても、「確かめています」で止めない（理由は、一覧の欄に出る）
   READY=true;
   const rows=j.books.filter(b=>GROUPS.new.includes(b.label));
   LISTED=rows.length>0; ACTIVE=rows.some(b=>b.label!=='変換できません'); RUNNING=rows.some(b=>b.label!=='変換できません'&&!b.stalled); MINE=j.books.some(b=>MY_TURN.includes(b.label)); layout();
@@ -2072,6 +2213,8 @@ autoLoad(load,false);
         "よむ",
         """
 <div class="phead"><h1>よむ</h1><p>タイトルを押すと、要約・参考文献・PDF を確認できます。<span id="keep" role="status"></span> <a href="/find">過去の資料から探す</a></p><p id="upd" class="hint upd"><span class="pulse" aria-hidden="true"></span><span id="updt">読み込み中…</span>UPDNOW</p></div>
+<section id="pinbar" class="pinbar" aria-labelledby="pinh" hidden><h2 id="pinh" class="pinhead"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5h6l-.8 5.5 3 3.2V14H6.8v-1.8L9.8 9zM12 14v6.5"/></svg>Pinned<span id="pinn" class="pinn"></span></h2><ul id="pinlist" class="pinlist"></ul></section>
+<div id="pinmsg" class="pinmsg" role="status"></div>
 <form id="search" class="search" role="search" aria-label="完了した資料の検索" hidden>
 <div class="sbar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/></svg><label class="sr-only" for="q">タイトル・要約で検索</label><input id="q" type="search" placeholder="タイトル・要約で検索" autocomplete="off" aria-controls="list"></div>
 <div class="sconds"><fieldset class="skind"><legend class="sr-only">種別</legend><span class="slead" aria-hidden="true">種別</span>
@@ -2092,8 +2235,8 @@ autoLoad(load,false);
 <div id="bulk" class="bulk" role="group" aria-label="サマリー Issue をまとめて操作" hidden>
 <div class="bsel"><label><input type="checkbox" id="pickall"> このページをすべて選ぶ</label><span id="pickn" class="hint" role="status"></span></div>
 <div id="bacts" class="bacts none">
-<button id="bclose" class="btn toclose" type="button">Issue を閉じる</button>
-<button id="breopen" class="btn toopen" type="button" hidden>Issue を再オープン</button>
+<button id="bclose" class="btn toclose" type="button">Close</button>
+<button id="breopen" class="btn toopen" type="button" hidden>Reopen</button>
 <span class="bmg"><button id="bmerge" class="btn" type="button" aria-disabled="true" aria-describedby="bmerge-h">選んだものをまとめる</button><span class="tipwrap"><button id="binfo" class="iconbtn" type="button" aria-label="まとめる機能の説明" aria-expanded="false" aria-controls="bmerge-h"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></button><span id="bmerge-h" class="tip" hidden>2〜5件を選ぶと、1つのサマリー Issue にまとめられます（元の Issue は変わりません）。</span></span></span>
 </div>
 <p id="bmsg" class="msg" role="status"></p>

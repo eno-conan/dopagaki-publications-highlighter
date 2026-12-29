@@ -149,3 +149,13 @@ def test_combined_comment_follows_article_order(tmp_path, capsys):
     assert pr.main(["--refs-dir", str(tmp_path / "references")]) == 0
     body = capsys.readouterr().out
     assert body.index("p9-15の文献") < body.index("p16-20の文献")
+
+
+def test_a_comment_that_only_quotes_the_marker_is_never_touched(monkeypatch):
+    quote = {"id": 1, "body": f"メモ: {pr.marker(pr.COMBINED_ID)} は参考文献の目印"}
+    calls = []
+    monkeypatch.setattr(pr, "list_comments", lambda issue, repo=None: [quote, {"id": 2, "body": "要約"}])
+    monkeypatch.setattr(pr.subprocess, "run", lambda cmd, **k: calls.append(cmd))
+    assert pr.sync_combined(5, f"{pr.marker(pr.COMBINED_ID)}\n本文\n") == "posted"
+    assert [c[1] for c in calls] == ["issue"]  # 消さない（DELETE の `gh api` を呼ばない）
+    assert pr.find_comment_id(5, pr.COMBINED_ID) is None

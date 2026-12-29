@@ -16,7 +16,7 @@ from tests.test_chat import book
 from ui import explainer, explainer_render
 
 EXAMPLE = (
-    Path(__file__).resolve().parents[2] / ".claude" / "skills" / "explainer-video" / "examples" / "harvey-balls.json"
+    Path(__file__).resolve().parents[2] / ".claude" / "skills" / "material-video" / "examples" / "harvey-balls.json"
 )
 
 

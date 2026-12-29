@@ -23,7 +23,7 @@ SPACING_EXCEPTIONS = {
     (".chev", "margin-left:-7px"),  # 開閉の印の線は、枠の左から約7px 入って始まる。線を見出し・文字の左端にそろえる
     (".ctoggle", "margin-left:-7px"),  # 「よむ」のタイトルの開閉。印を、下の開閉の印にそろえる
     (
-        ".bttl .fold:not(.bare)+.src,.bttl .fold:not(.bare)~.moved",
+        ".bttl .fold:not(.bare)+.bmeta,.bttl .fold:not(.bare)~.bfam,.bttl .fold:not(.bare)~.moved",
         "margin-left:calc(var(--s4) + var(--s1) - 7px)",
     ),  # 出どころと状態の印を、タイトルの文字の左端に
     (

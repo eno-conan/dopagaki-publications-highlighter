@@ -1,9 +1,9 @@
 ---
-name: explainer-video
+name: material-video
 description: 資料（要約のある資料）を土台に、理解を広げる短い解説動画（横16:9・音声なし・吹き出し）の台本と書き出しの基準。「理解を広げる動画」「詳細を確認のページから動画」「台本を作る」「Issue #139」で使う。アプリの使い方を紹介する動画（mp4-video）とは別。
 ---
 
-# explainer-video
+# material-video
 
 資料の**振り返りではなく、資料を土台にして理解を広げる**動画。基本は1分まで、長いものは最大3分。設計の経緯は Issue #139。
 
@@ -68,7 +68,7 @@ description: 資料（要約のある資料）を土台に、理解を広げる�
 
 ```bash
 # 静止画（場面ごと。原寸と、スマホの横向きの大きさ *_phone.png）
-uv run python -m ui.explainer_render ../.claude/skills/explainer-video/examples/harvey-balls.json --stills <確認用フォルダ>
+uv run python -m ui.explainer_render ../.claude/skills/material-video/examples/harvey-balls.json --stills <確認用フォルダ>
 # MP4
 uv run python -m ui.explainer_render <台本.json> --out <出力.mp4>
 ```
